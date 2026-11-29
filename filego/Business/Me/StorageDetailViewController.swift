@@ -226,11 +226,10 @@ enum StorageCategoryStyle {
     }
 }
 
-/// 总览行：「已使用 X / Y」+ 分类堆叠条 + 「可用 Z」。
+/// 总览行：「已占用 X」+ 分类堆叠条。
 private final class StorageOverviewCell: UICollectionViewListCell {
     private let usedLabel = UILabel()
     private let bar = StackedBarView()
-    private let availableLabel = UILabel()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -244,11 +243,7 @@ private final class StorageOverviewCell: UICollectionViewListCell {
 
     func apply(_ usage: LocalStorageUsage) {
         usedLabel.text = R.Strings.storageUsed.formatted(
-            ByteFormatting.storage(usage.usedBytes),
-            ByteFormatting.storage(usage.capacityBytes)
-        )
-        availableLabel.text = R.Strings.storageAvailable.formatted(
-            ByteFormatting.storage(usage.availableBytes)
+            ByteFormatting.storage(usage.usedBytes)
         )
         bar.apply(
             usage.segments.map {
@@ -261,16 +256,12 @@ private final class StorageOverviewCell: UICollectionViewListCell {
         usedLabel.textColor = AppColor.textPrimary
         usedLabel.numberOfLines = 0
 
-        availableLabel.font = AppTypography.caption
-        availableLabel.textColor = AppColor.textSecondary
-        availableLabel.numberOfLines = 0
-
         // 8pt 的胶囊条，对齐网页 `.storage-bar`；系统进度条默认的 4pt 太细，
         // 分成六段之后每一段都看不出颜色。
         bar.translatesAutoresizingMaskIntoConstraints = false
         bar.heightAnchor.constraint(equalToConstant: 8).isActive = true
 
-        let stack = UIStackView(arrangedSubviews: [usedLabel, bar, availableLabel])
+        let stack = UIStackView(arrangedSubviews: [usedLabel, bar])
         stack.axis = .vertical
         stack.spacing = AppSpacing.small
         stack.alignment = .fill

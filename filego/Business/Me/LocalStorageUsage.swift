@@ -1,20 +1,12 @@
 import Foundation
 
 /**
- 本机占用的一次快照。
-
- 改造前这份数据来自 `GET /me`，分母是服务端下发的配额；现在没有账号也没有配额了，
- 分母换成设备磁盘容量，数字全部由一次本地目录遍历得出。
+ 本 App 本地占用的一次快照，数字全部由一次本地目录遍历得出。
 
  `nonisolated`：本 target 开了 `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`，
  不写的话这个类型连同 `scan` 都会绑上主线程，`Task.detached` 里就用不了了。
  */
 nonisolated struct LocalStorageUsage {
-    /// 设备总容量。
-    var capacityBytes: Int64 = 0
-    /// 设备可用容量。取 importantUsage 口径——它是系统真正愿意腾出来给用户数据的数，
-    /// 和「设置」里显示的可用空间对得上。
-    var availableBytes: Int64 = 0
     /// 本 App 在 `Documents/` 下的总占用。等于下面各分类之和。
     var usedBytes: Int64 = 0
 
@@ -62,12 +54,6 @@ nonisolated struct LocalStorageUsage {
      */
     static func scan(root: URL) -> LocalStorageUsage {
         var usage = LocalStorageUsage()
-
-        let volume = try? root.resourceValues(forKeys: [
-            .volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey
-        ])
-        usage.capacityBytes = Int64(volume?.volumeTotalCapacity ?? 0)
-        usage.availableBytes = volume?.volumeAvailableCapacityForImportantUsage ?? 0
 
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .fileSizeKey]
         if let walker = FileManager.default.enumerator(

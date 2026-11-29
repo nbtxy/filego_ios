@@ -180,12 +180,7 @@ final class MeViewController: UIViewController {
             content.image = UIImage(systemName: "internaldrive")
             content.imageProperties.tintColor = AppColor.FileTile.mediaForeground
             content.text = R.Strings.meStorageTitle.localizedString()
-            let used = ByteFormatting.storage(usage.usedBytes)
-            // 容量要等那次遍历回来才有。还没有的时候只说占用，别写成「180 MB / 0 字节」。
-            content.secondaryText = usage.capacityBytes > 0
-                ? R.Strings.meStorageValue.formatted(
-                    used, ByteFormatting.storage(usage.capacityBytes))
-                : used
+            content.secondaryText = ByteFormatting.storage(usage.usedBytes)
             cell.accessories = [PaperListCellStyle.disclosure]
 
         case .trash:

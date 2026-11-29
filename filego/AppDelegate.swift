@@ -1,7 +1,8 @@
 import UIKit
+import UserNotifications
 
 @main
-final class AppDelegate: UIResponder, UIApplicationDelegate {
+final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
 
     private(set) var environment: AppEnvironment!
 
@@ -12,6 +13,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         AppLogger.info("Application did finish launching")
         // 要早于任何界面创建：UIAppearance 只对之后创建的视图生效。
         AppAppearance.install()
+        UNUserNotificationCenter.current().delegate = self
         environment = AppEnvironment()
         _ = AppLifecycleObserver.shared
         PreviewTemporaryFile.purgeOrphans()
@@ -47,6 +49,41 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         return arguments[index + 1]
     }
     #endif
+
+    func application(
+        _ application: UIApplication,
+        didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+    ) {
+        let token = deviceToken.map { String(format: "%02x", $0) }.joined()
+        Task { @MainActor in
+            await environment?.stolnk.updatePushToken(token)
+        }
+    }
+
+    func application(
+        _ application: UIApplication,
+        didFailToRegisterForRemoteNotificationsWithError error: Error
+    ) {
+        AppLogger.warning("注册 APNs 推送失败：\(error.localizedDescription)")
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        // App 已在前台，WebSocket 会直接接收文件，不重复弹系统横幅。
+        []
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        try? await UNUserNotificationCenter.current().setBadgeCount(0)
+        Task { @MainActor in
+            await self.environment?.stolnk.poll()
+        }
+    }
 
     func application(
         _ application: UIApplication,

@@ -64,27 +64,53 @@ final class VideoPreviewController: UIViewController {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// 专用的串行后台队列：避免在主线程同步调用 `AVAudioSession` 引发 Hang Risk，
+    /// 同时保证激活与反激活按入队顺序执行、不会相互竞态。
+    private static let audioSessionQueue = DispatchQueue(
+        label: "com.nbtxy.filego.audio-session",
+        qos: .userInitiated
+    )
+
+    private var isVisible = false
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        // 必须在播放器装好之前：AVKit 在装配时就检查音频会话，那一刻不是 `.playback`
-        // 它就判定画中画不可用，之后再改类别也不会回头重算。
-        activateAudioSession()
         embedPlayer()
         buildRotateButton()
         buildMenu()
+        // 音频会话必须在挂上 `playerController.player` 之前切到 `.playback`，
+        // 否则 AVKit 会判定画中画不可用；放到后台串行队列执行以消除主线程卡顿风险。
+        activateAudioSession { [weak self] in
+            guard let self else { return }
+            if self.playerController.player == nil {
+                self.playerController.player = self.player
+            }
+            if self.isVisible, !self.isInPictureInPicture, self.player.timeControlStatus == .paused {
+                self.player.play()
+            }
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        isVisible = true
         // 从别的页面回来时会话可能已被交还（`stopPlayback`），重新接管。
-        activateAudioSession()
-        // 画中画还原回来时它本来就在播，不要打断。
-        if player.timeControlStatus == .paused, !isInPictureInPicture { player.play() }
+        activateAudioSession { [weak self] in
+            guard let self, self.isVisible, !self.isInPictureInPicture else { return }
+            if self.playerController.player == nil {
+                self.playerController.player = self.player
+            }
+            // 画中画还原回来时它本来就在播，不要打断。
+            if self.player.timeControlStatus == .paused {
+                self.player.play()
+            }
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        isVisible = false
         guard isMovingFromParent || isBeingDismissed else { return }
         // 横着离开：文件列表不该以横屏、没导航栏的样子出现。画中画时同样要还原。
         if isLandscape {
@@ -109,7 +135,6 @@ final class VideoPreviewController: UIViewController {
     // MARK: - 播放器
 
     private func embedPlayer() {
-        playerController.player = player
         playerController.delegate = self
         playerController.allowsPictureInPicturePlayback = true
         // 正在播放时回到桌面，自动变成浮窗。
@@ -242,15 +267,24 @@ final class VideoPreviewController: UIViewController {
      放在 App 启动时设置会让任何别的 App 里在放的音乐一打开 Stolnk 就被掐断；而
      `.playback` 又是画中画和锁屏后继续出声的前提，所以打开视频页时才设。
      */
-    private func activateAudioSession() {
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .moviePlayback)
-        try? session.setActive(true)
+    private func activateAudioSession(completion: (@MainActor () -> Void)? = nil) {
+        Self.audioSessionQueue.async {
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .moviePlayback)
+            try? session.setActive(true)
+            if let completion {
+                Task { @MainActor in
+                    completion()
+                }
+            }
+        }
     }
 
     private func stopPlayback() {
         player.pause()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        Self.audioSessionQueue.async {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     // MARK: - 菜单

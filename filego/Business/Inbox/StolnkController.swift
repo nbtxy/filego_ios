@@ -2,6 +2,7 @@ import Foundation
 import StolnkCore
 import StolnkLAN
 import UIKit
+import UserNotifications
 
 /// 连接状态。与 Mac 端 `ConnectionStatus` 同形，少了 `.receiving` 之外的差别。
 enum StolnkStatus: Equatable {
@@ -87,6 +88,7 @@ final class StolnkController {
     private var socketConnected = false
     private var isStarting = false
     private var hasObservedForeground = false
+    private var pendingPushToken: String?
 
     private(set) var status: StolnkStatus = .connecting
     private(set) var inboxes: [InboxSummary] = []
@@ -231,6 +233,9 @@ final class StolnkController {
                 await refreshInboxes()
                 await refreshShares()
                 await refreshPlan()
+                requestPushPermissionIfNeeded()
+                await uploadPendingPushToken()
+                clearPushBadge()
                 connectSignalling()
                 await refreshIncoming()
                 await poll()
@@ -280,6 +285,8 @@ final class StolnkController {
             // 根 inbox 是服务端注册时建的，拉回来绑到接收文件夹，顺带拿到套餐与子域名期限。
             await refreshInboxes()
             await refreshPlan()
+            requestPushPermissionIfNeeded()
+            await uploadPendingPushToken()
             connectSignalling()
             startForegroundPolling()
             status = .ready
@@ -501,6 +508,20 @@ final class StolnkController {
         NotificationCenter.default.post(name: .stolnkIncomingDidChange, object: nil)
     }
 
+    /// 接收端主动取消/删除一条「对方上传中」或卡住的在途占位，同时通知服务端中止并释放配额。
+    func cancelIncoming(_ fileID: String) async {
+        lanReceiver?.cancel(fileID: fileID)
+        removeIncoming([fileID])
+        guard let api else { return }
+        do {
+            try await api.cancelIncoming(fileID: fileID)
+            await refreshPlan()
+        } catch {
+            // 服务端若仍存在未取消项，下一次对账会同步回来。
+            await refreshIncoming()
+        }
+    }
+
     private func connectSignalling() {
         signalling?.stop()
         lanReceiver?.stopAll()
@@ -608,11 +629,53 @@ final class StolnkController {
                     await self.start()
                     return
                 }
+                self.clearPushBadge()
                 self.signalling?.reconnectNow()
                 // 后台期间 socket 是死的，推送全丢了：先把在途的补回来，再接已传完的。
                 await self.refreshIncoming()
                 await self.poll()
             }
+        }
+    }
+
+    // MARK: - APNs 离线文件通知
+
+    private static var apnsEnvironment: String {
+        #if DEBUG
+        return "sandbox"
+        #else
+        return "production"
+        #endif
+    }
+
+    /// 注册系统推送权限并向 APNs 申请 device token。
+    func requestPushPermissionIfNeeded() {
+        Task { @MainActor in
+            let center = UNUserNotificationCenter.current()
+            let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+            guard granted else { return }
+            UIApplication.shared.registerForRemoteNotifications()
+        }
+    }
+
+    /// 收到系统下发的 APNs device token 后缓存并上报服务端。
+    func updatePushToken(_ token: String) async {
+        pendingPushToken = token
+        await uploadPendingPushToken()
+    }
+
+    private func uploadPendingPushToken() async {
+        guard isRegistered, let token = pendingPushToken, let api else { return }
+        do {
+            try await api.registerPushToken(token, environment: Self.apnsEnvironment)
+        } catch {
+            AppLogger.warning("上报 APNs token 失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func clearPushBadge() {
+        Task {
+            try? await UNUserNotificationCenter.current().setBadgeCount(0)
         }
     }
 

@@ -1140,6 +1140,23 @@
         }
       }
     },
+    "drive.saveToPhotos" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存相册"
+          }
+        }
+      }
+    },
     "drive.hide.message" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3945,6 +3962,40 @@
         }
       }
     },
+    "preview.savedToPhotos.batch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved %d items to Photos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存 %d 项到相册"
+          }
+        }
+      }
+    },
+    "preview.savedToPhotos.partial" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved %d items, %d unsupported"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存 %d 项，%d 项不支持"
+          }
+        }
+      }
+    },
     "preview.shareOriginalFile" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3992,6 +4043,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "竖屏观看"
+          }
+        }
+      }
+    },
+    "push.offlineFile.body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ file(s) waiting — open Stolnk to receive."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %@ 个离线文件待接收，打开 Stolnk 即可自动保存。"
+          }
+        }
+      }
+    },
+    "push.offlineFile.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New file received"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收到新文件"
           }
         }
       }
@@ -6348,13 +6433,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ of %@ used"
+            "value" : "%@ used"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已使用 %@ / %@"
+            "value" : "已占用 %@"
           }
         }
       }

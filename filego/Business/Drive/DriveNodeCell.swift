@@ -18,6 +18,9 @@ final class DriveNodeCell: UICollectionViewCell {
     private let nameLabel = UILabel()
     private let detailLabel = UILabel()
     private let moreButton = UIButton(type: .system)
+    /// 在途占位右侧的取消/删除按钮，复用 `moreButton` 的位置。
+    private let cancelIncomingButton = UIButton(type: .system)
+    private var onCancelIncoming: (() -> Void)?
     /// 多选态下顶替 `moreButton` 位置的勾选标记。
     private let selectionBadge = UIImageView()
     /// 宫格多选选中时的边框与浅点缀底色。
@@ -106,6 +109,20 @@ final class DriveNodeCell: UICollectionViewCell {
         moreButton.showsMenuAsPrimaryAction = true
         moreButton.translatesAutoresizingMaskIntoConstraints = false
 
+        cancelIncomingButton.setImage(
+            UIImage(
+                systemName: "xmark.circle.fill",
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
+            ),
+            for: .normal
+        )
+        cancelIncomingButton.tintColor = AppColor.textSecondary
+        cancelIncomingButton.isHidden = true
+        cancelIncomingButton.translatesAutoresizingMaskIntoConstraints = false
+        cancelIncomingButton.addAction(UIAction { [weak self] _ in
+            self?.onCancelIncoming?()
+        }, for: .touchUpInside)
+
         selectionBadge.contentMode = .scaleAspectFit
         selectionBadge.isUserInteractionEnabled = false
         selectionBadge.isHidden = true
@@ -140,6 +157,7 @@ final class DriveNodeCell: UICollectionViewCell {
         contentView.addSubview(thumbHolder)
         contentView.addSubview(textStack)
         contentView.addSubview(moreButton)
+        contentView.addSubview(cancelIncomingButton)
         contentView.addSubview(selectionBadge)
         contentView.addSubview(separator)
 
@@ -156,6 +174,10 @@ final class DriveNodeCell: UICollectionViewCell {
             listHighlightView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
             moreButton.widthAnchor.constraint(equalToConstant: Self.moreButtonHitSize),
             moreButton.heightAnchor.constraint(equalToConstant: Self.moreButtonHitSize),
+            cancelIncomingButton.centerXAnchor.constraint(equalTo: moreButton.centerXAnchor),
+            cancelIncomingButton.centerYAnchor.constraint(equalTo: moreButton.centerYAnchor),
+            cancelIncomingButton.widthAnchor.constraint(equalToConstant: Self.moreButtonHitSize),
+            cancelIncomingButton.heightAnchor.constraint(equalToConstant: Self.moreButtonHitSize),
             selectionBadge.centerXAnchor.constraint(equalTo: moreButton.centerXAnchor),
             selectionBadge.centerYAnchor.constraint(equalTo: moreButton.centerYAnchor),
             selectionBadge.widthAnchor.constraint(equalToConstant: 24),
@@ -237,6 +259,8 @@ final class DriveNodeCell: UICollectionViewCell {
     /// 在途占位留下的样子全部复位。cell 是复用的，普通条目不能继承半透明。
     private func resetIncoming() {
         incomingFileID = nil
+        onCancelIncoming = nil
+        cancelIncomingButton.isHidden = true
         progressView.isHidden = true
         progressView.setProgress(0, animated: false)
         listIcon.alpha = 1
@@ -253,11 +277,15 @@ final class DriveNodeCell: UICollectionViewCell {
     }
 
     /**
-     正在路上的文件：半透明的图标和名字，下面一根进度条。
-
-     没有 ⋯ 菜单——文件还不存在，能对它做的事一件也没有。
+     正在路上的文件：半透明的图标和名字，下面一根进度条，右侧提供取消/删除按钮。
      */
-    func configure(incoming transfer: IncomingTransfer, grid: Bool, isFirst: Bool, isLast: Bool) {
+    func configure(
+        incoming transfer: IncomingTransfer,
+        grid: Bool,
+        isFirst: Bool,
+        isLast: Bool,
+        onCancel: @escaping () -> Void
+    ) {
         let placeholder = DriveNode(
             id: transfer.fileID, parentId: nil, kind: .file,
             name: transfer.name, size: Int64(transfer.size), updatedAt: Date())
@@ -269,6 +297,8 @@ final class DriveNodeCell: UICollectionViewCell {
         nameLabel.alpha = 0.6
         moreButton.menu = nil
         moreButton.isHidden = true
+        onCancelIncoming = onCancel
+        cancelIncomingButton.isHidden = false
 
         if transfer.isDirect {
             detailLabel.text = R.Strings.driveIncomingDirect.formatted(

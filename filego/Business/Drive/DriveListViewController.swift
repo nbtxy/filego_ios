@@ -37,6 +37,7 @@ final class DriveListViewController: UIViewController {
     private let batchMoveButton = UIButton(type: .system)
     private let batchCompressButton = UIButton(type: .system)
     private let batchHideButton = UIButton(type: .system)
+    private let batchSaveToPhotosButton = UIButton(type: .system)
     private let batchShareButton = UIButton(type: .system)
     private let batchTrashButton = UIButton(type: .system)
     private lazy var searchBar: UISearchBar = {
@@ -544,7 +545,12 @@ final class DriveListViewController: UIViewController {
                     incoming: transfer,
                     grid: isGrid,
                     isFirst: id == ids.first,
-                    isLast: id == ids.last
+                    isLast: id == ids.last,
+                    onCancel: { [weak self] in
+                        guard let self else { return }
+                        HapticManager.impact(.light)
+                        Task { await self.environment.stolnk.cancelIncoming(transfer.fileID) }
+                    }
                 )
                 return cell
             }
@@ -729,6 +735,13 @@ final class DriveListViewController: UIViewController {
         ) { [weak self] in self?.batchHide() }
 
         configureSelectionBarButton(
+            batchSaveToPhotosButton,
+            title: R.Strings.driveSaveToPhotos.localizedString(),
+            symbol: "square.and.arrow.down",
+            tint: AppColor.ink
+        ) { [weak self] in self?.batchSaveToPhotos() }
+
+        configureSelectionBarButton(
             batchShareButton,
             title: R.Strings.driveShare.localizedString(),
             symbol: "square.and.arrow.up",
@@ -746,7 +759,7 @@ final class DriveListViewController: UIViewController {
         selectionBarStack.distribution = .fillEqually
         selectionBarStack.alignment = .center
         selectionBarStack.translatesAutoresizingMaskIntoConstraints = false
-        for button in [batchMoveButton, batchCompressButton, batchHideButton, batchShareButton, batchTrashButton] {
+        for button in [batchMoveButton, batchCompressButton, batchHideButton, batchSaveToPhotosButton, batchShareButton, batchTrashButton] {
             selectionBarStack.addArrangedSubview(button)
         }
         selectionBar.addSubview(selectionBarStack)
@@ -872,11 +885,37 @@ final class DriveListViewController: UIViewController {
         let nodes = selectedNodes
         let hasSelection = !nodes.isEmpty
         let canShare = hasSelection && nodes.allSatisfy { !$0.isFolder }
+        let canSaveToPhotos = hasSelection && !savablePhotoItems(from: nodes).isEmpty
         batchMoveButton.isEnabled = hasSelection
         batchCompressButton.isEnabled = hasSelection
         batchHideButton.isEnabled = hasSelection
+        batchSaveToPhotosButton.isEnabled = canSaveToPhotos
         batchShareButton.isEnabled = canShare
         batchTrashButton.isEnabled = hasSelection
+    }
+
+    private func savablePhotoItems(from nodes: [DriveNode]) -> [(url: URL, kind: PhotoLibrarySaver.MediaKind)] {
+        nodes.compactMap { node in
+            guard !node.isFolder,
+                  let mediaKind = PhotoLibrarySaver.MediaKind(fileKind: FileKind(fileName: node.name)) else {
+                return nil
+            }
+            return (url: viewModel.fileURL(for: node), kind: mediaKind)
+        }
+    }
+
+    private func batchSaveToPhotos() {
+        let items = savablePhotoItems(from: selectedNodes)
+        guard !items.isEmpty else { return }
+        batchSaveToPhotosButton.isEnabled = false
+        PhotoLibrarySaver.save(items: items, from: self) { [weak self] savedCount in
+            guard let self else { return }
+            if savedCount > 0 {
+                self.exitSelectionMode()
+            } else {
+                self.updateSelectionBar()
+            }
+        }
     }
 
     private func batchMove() {

@@ -34,28 +34,61 @@ enum PhotoLibrarySaver {
         kind: MediaKind,
         from presenter: UIViewController
     ) {
+        save(items: [(url: url, kind: kind)], from: presenter)
+    }
+
+    static func save(
+        items: [(url: URL, kind: MediaKind)],
+        from presenter: UIViewController,
+        completion: (@MainActor (Int) -> Void)? = nil
+    ) {
+        guard !items.isEmpty else {
+            completion?(0)
+            return
+        }
         Task { @MainActor in
             let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             guard status == .authorized || status == .limited else {
                 presentPermissionAlert(from: presenter)
+                completion?(0)
                 return
             }
-            do {
-                try await write(url: url, kind: kind)
+
+            var savedCount = 0
+            var failedCount = 0
+            var lastError: Error?
+
+            for item in items {
+                do {
+                    try await write(url: item.url, kind: item.kind)
+                    savedCount += 1
+                } catch {
+                    failedCount += 1
+                    lastError = error
+                    AppLogger.error("保存到相册失败", error: error)
+                }
+            }
+
+            if savedCount > 0 {
                 HapticManager.notification(.success)
-                PaperToast.show(
-                    R.Strings.previewSavedToPhotos.localizedString(),
-                    in: presenter.view
-                )
-            } catch {
-                AppLogger.error("保存到相册失败", error: error)
+                let message: String
+                if failedCount > 0 {
+                    message = R.Strings.previewSavedToPhotosPartial.formatted(savedCount, failedCount)
+                } else if savedCount == 1 {
+                    message = R.Strings.previewSavedToPhotos.localizedString()
+                } else {
+                    message = R.Strings.previewSavedToPhotosBatch.formatted(savedCount)
+                }
+                PaperToast.show(message, in: presenter.view)
+            } else {
                 HapticManager.notification(.error)
                 PaperToast.show(
-                    error.localizedDescription,
+                    lastError?.localizedDescription ?? R.Strings.previewSaveToPhotosUnsupported.localizedString(),
                     in: presenter.view,
                     isError: true
                 )
             }
+            completion?(savedCount)
         }
     }
 
