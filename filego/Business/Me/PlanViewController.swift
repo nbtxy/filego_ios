@@ -21,6 +21,9 @@ final class PlanViewController: UIViewController {
     private let scrollView = UIScrollView()
     private let stack = UIStackView()
     private let statusLabel = UILabel()
+    private let accountCard = UIStackView()
+    private let accountLabel = UILabel()
+    private let accountActionButton = PaperButton.ghost(title: "")
     private let yearlyCard = UIStackView()
     private let lifetimeCard = UIStackView()
     private let yearlyPriceLabel = UILabel()
@@ -64,6 +67,9 @@ final class PlanViewController: UIViewController {
         NotificationCenter.default.addObserver(
             self, selector: #selector(stateDidChange),
             name: .stolnkStateDidChange, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(stateDidChange),
+            name: .stolnkAccountDidChange, object: nil)
         render()
         Task {
             await environment.membership.loadProduct(forceRefresh: true)
@@ -138,6 +144,9 @@ final class PlanViewController: UIViewController {
         stack.setCustomSpacing(AppSpacing.large, after: subtitle)
         stack.addArrangedSubview(statusLabel)
 
+        configureAccountCard()
+        stack.addArrangedSubview(accountCard)
+
         let benefits = UIStackView(arrangedSubviews: [
             benefit(icon: "link", text: R.Strings.proBenefitLinks.localizedString()),
             benefit(icon: "lock.shield", text: R.Strings.proBenefitName.localizedString()),
@@ -186,6 +195,35 @@ final class PlanViewController: UIViewController {
         links.distribution = .equalCentering
         links.spacing = 8
         stack.addArrangedSubview(links)
+    }
+
+    private func configureAccountCard() {
+        accountCard.axis = .horizontal
+        accountCard.alignment = .center
+        accountCard.spacing = 10
+        accountCard.isLayoutMarginsRelativeArrangement = true
+        accountCard.directionalLayoutMargins = .init(top: 12, leading: 14, bottom: 12, trailing: 14)
+        AppMaterial.raise(accountCard, radius: AppRadius.card)
+
+        let icon = UIImageView(image: UIImage(systemName: "envelope.fill"))
+        icon.tintColor = AppColor.FileTile.folderForeground
+        icon.contentMode = .scaleAspectFit
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        icon.widthAnchor.constraint(equalToConstant: 20).isActive = true
+
+        accountLabel.font = .preferredFont(forTextStyle: .footnote)
+        accountLabel.adjustsFontForContentSizeCategory = true
+        accountLabel.textColor = AppColor.textPrimary
+        accountLabel.numberOfLines = 0
+
+        accountActionButton.setContentHuggingPriority(.required, for: .horizontal)
+        accountActionButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        accountActionButton.addAction(
+            UIAction { [weak self] _ in self?.openAccountOrLogin() }, for: .touchUpInside)
+
+        accountCard.addArrangedSubview(icon)
+        accountCard.addArrangedSubview(accountLabel)
+        accountCard.addArrangedSubview(accountActionButton)
     }
 
     private func configureYearlyCard() {
@@ -352,6 +390,20 @@ final class PlanViewController: UIViewController {
         // 已经是会员就不再卖会员；订阅会员仍可升级到终身版。
         yearlyCard.isHidden = member
         lifetimeCard.isHidden = forever
+
+        if let email = environment.stolnk.account?.email {
+            accountLabel.text = R.Strings.proAccountSignedIn.formatted(email)
+            var action = accountActionButton.configuration
+            action?.title = R.Strings.proAccountManage.localizedString()
+            accountActionButton.configuration = action
+        } else {
+            accountLabel.text = R.Strings.proAccountSignInHint.localizedString()
+            var action = accountActionButton.configuration
+            action?.title = R.Strings.accountSignIn.localizedString()
+            accountActionButton.configuration = action
+        }
+        accountActionButton.isEnabled = !isBusy
+
         let buyable = !isBusy && environment.stolnk.isRegistered
         for button in [yearlyButton, lifetimeButton] {
             button.isEnabled = buyable
@@ -381,33 +433,77 @@ final class PlanViewController: UIViewController {
         render()
     }
 
+    private func openAccountOrLogin() {
+        guard !isBusy else { return }
+        if environment.stolnk.isLoggedIn {
+            navigationController?.pushViewController(
+                AccountViewController(environment: environment), animated: true)
+        } else {
+            EmailLoginViewController.present(
+                from: self,
+                environment: environment,
+                prompt: R.Strings.accountLoginBeforePurchase.localizedString()
+            )
+        }
+    }
+
+    private func ensureLoggedIn(_ action: @escaping () -> Void) {
+        if environment.stolnk.isLoggedIn {
+            action()
+            return
+        }
+        EmailLoginViewController.present(
+            from: self,
+            environment: environment,
+            prompt: R.Strings.accountLoginBeforePurchase.localizedString()
+        ) { [weak self] in
+            guard let self, self.environment.stolnk.isLoggedIn else { return }
+            self.render()
+            // 登录的邮箱如果本身已经是会员，就不必再拉起 StoreKit 购买。
+            if self.environment.stolnk.plan?.isPro == true {
+                PaperToast.show(R.Strings.proRestoreSuccess.localizedString(), in: self.view)
+                return
+            }
+            action()
+        }
+    }
+
     private func subscribeYearly() {
         guard !isBusy else { return }
-        setBusy(true)
-        Task {
-            let outcome = await environment.membership.purchaseYearly()
-            setBusy(false)
-            handle(outcome)
+        ensureLoggedIn { [weak self] in
+            guard let self, !self.isBusy else { return }
+            self.setBusy(true)
+            Task {
+                let outcome = await self.environment.membership.purchaseYearly()
+                self.setBusy(false)
+                self.handle(outcome)
+            }
         }
     }
 
     private func subscribeLifetime() {
         guard !isBusy else { return }
-        setBusy(true)
-        Task {
-            let outcome = await environment.membership.purchaseLifetime()
-            setBusy(false)
-            handle(outcome, lifetime: true)
+        ensureLoggedIn { [weak self] in
+            guard let self, !self.isBusy else { return }
+            self.setBusy(true)
+            Task {
+                let outcome = await self.environment.membership.purchaseLifetime()
+                self.setBusy(false)
+                self.handle(outcome, lifetime: true)
+            }
         }
     }
 
     private func restore() {
         guard !isBusy else { return }
-        setBusy(true)
-        Task {
-            let outcome = await environment.membership.restore()
-            setBusy(false)
-            handle(outcome, restored: true)
+        ensureLoggedIn { [weak self] in
+            guard let self, !self.isBusy else { return }
+            self.setBusy(true)
+            Task {
+                let outcome = await self.environment.membership.restore()
+                self.setBusy(false)
+                self.handle(outcome, restored: true)
+            }
         }
     }
 

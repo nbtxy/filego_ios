@@ -54,16 +54,18 @@ final class MembershipService {
 
     init(stolnk: StolnkController) {
         self.stolnk = stolnk
-        // 首次启动时设备可能还没注册：那时的交易上报不了，留在队列里不 finish。
-        // 注册成功后再对一遍账。
-        observers.append(NotificationCenter.default.addObserver(
-            forName: .stolnkRegistrationDidChange, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.stolnk.isRegistered else { return }
-                await self.syncCurrentEntitlements()
-            }
-        })
+        // 首次启动时设备可能还没注册或还没登录邮箱：那时的交易上报不了，留在队列里不 finish。
+        // 注册或登录邮箱成功后再对一遍账。
+        for name in [Notification.Name.stolnkRegistrationDidChange, .stolnkAccountDidChange] {
+            observers.append(NotificationCenter.default.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.stolnk.isRegistered, self.stolnk.isLoggedIn else { return }
+                    await self.syncCurrentEntitlements()
+                }
+            })
+        }
     }
 
     deinit {
@@ -199,7 +201,9 @@ final class MembershipService {
     }
 
     /// 启动期对账：Apple 端有有效购买、而 Worker 还不知道的情况（重装、换设备）。
+    /// 未登录邮箱时不上报，避免触发 `account_required` 或把交易绑到未确认的账号。
     private func syncCurrentEntitlements() async {
+        guard stolnk.isRegistered, stolnk.isLoggedIn else { return }
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result,
                   Self.recognizedProductIDs.contains(transaction.productID) else { continue }
@@ -248,6 +252,10 @@ final class MembershipService {
             AppLogger.info("设备未注册，会员交易暂不上报")
             return .failed(R.Strings.proPurchasePendingSync.localizedString())
         }
+        guard stolnk.isLoggedIn else {
+            AppLogger.info("未登录邮箱账号，会员交易暂不上报")
+            return .failed(R.Strings.accountRequiredForPurchase.localizedString())
+        }
         do {
             let state = try await verify()
             await transaction.finish()
@@ -257,6 +265,12 @@ final class MembershipService {
                 return .failed(R.Strings.proPurchasePendingSync.localizedString())
             }
             return .success
+        } catch let error as APIError where error.isAccountRequired {
+            AppLogger.info("服务端要求先登录邮箱账号，交易暂不 finish")
+            return .failed(R.Strings.accountRequiredForPurchase.localizedString())
+        } catch let error as APIError where error.isPurchaseBoundToOtherAccount {
+            AppLogger.warning("该 Apple 交易已绑定到其他邮箱账号")
+            return .failed(R.Strings.proPurchaseBoundOtherAccount.localizedString())
         } catch let error as APIError where Self.isPermanent(error) {
             await transaction.finish()
             AppLogger.error("会员交易被服务端判定为无效，不再重试 code=\(error.code)")
@@ -280,8 +294,10 @@ final class MembershipService {
      只认 Worker 自己说出来的「这笔交易不行」：400/403/409/422 且带着它自己的错误码。
      `http_404` 这类没有错误体的（路由还没上线、网关报错）一律当暂时故障——把一笔真金
      白银的交易 finish 掉的代价远大于多重投几次。
+     `account_required` 与 `purchase_bound_to_other_account` 在上面已单独拦截，不在此 finish。
      */
     private static func isPermanent(_ error: APIError) -> Bool {
-        [400, 403, 409, 422].contains(error.status) && !error.code.hasPrefix("http_")
+        guard !error.isAccountRequired, !error.isPurchaseBoundToOtherAccount else { return false }
+        return [400, 403, 409, 422].contains(error.status) && !error.code.hasPrefix("http_")
     }
 }

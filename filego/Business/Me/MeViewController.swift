@@ -4,6 +4,7 @@ import UIKit
 /// diffable 的条目标识必须是 Sendable。本模块 `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`，
 /// 不显式写 `nonisolated` 的话 Hashable conformance 会带上主线程隔离，泛型约束就对不上。
 private nonisolated enum Row: Hashable {
+    case account
     case address
     case clipboard
     case links
@@ -15,7 +16,7 @@ private nonisolated enum Row: Hashable {
     case debugPanel
     #endif
     case version
-    case deleteAccount
+    case deleteDevice
 }
 
 /// 「我的」页：只放入口，不铺细节。
@@ -57,6 +58,9 @@ final class MeViewController: UIViewController {
         NotificationCenter.default.addObserver(
             self, selector: #selector(stateDidChange),
             name: .stolnkStateDidChange, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(stateDidChange),
+            name: .stolnkAccountDidChange, object: nil)
         // 落地文件改变的是磁盘上的字节，不只是屏幕上的字。所以走 reload() 重算，
         // 而不是像 stateDidChange 那样只重画。
         NotificationCenter.default.addObserver(
@@ -114,6 +118,19 @@ final class MeViewController: UIViewController {
         let stolnk = environment.stolnk
 
         switch row {
+        case .account:
+            content.image = UIImage(systemName: "envelope.fill")
+            content.imageProperties.tintColor = AppColor.FileTile.folderForeground
+            content.text = R.Strings.meAccount.localizedString()
+            if let email = stolnk.account?.email {
+                content.secondaryText = email
+                content.secondaryTextProperties.color = AppColor.textSecondary
+            } else {
+                content.secondaryText = R.Strings.accountNotSignedIn.localizedString()
+                content.secondaryTextProperties.color = AppColor.textSecondary
+            }
+            cell.accessories = [.disclosureIndicator()]
+
         case .address:
             content.image = UIImage(systemName: "link")
             content.imageProperties.tintColor = AppColor.FileTile.folderForeground
@@ -213,11 +230,11 @@ final class MeViewController: UIViewController {
                 Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
             cell.accessories = []
 
-        case .deleteAccount:
+        case .deleteDevice:
             content = UIListContentConfiguration.cell()
             content.applyPaperColors()
-            content.text = R.Strings.meDeleteAccount.localizedString()
-            content.textProperties.color = .systemRed
+            content.text = R.Strings.meDeleteDevice.localizedString()
+            content.textProperties.color = AppColor.danger
             content.textProperties.alignment = .center
             cell.accessories = []
         }
@@ -244,17 +261,17 @@ final class MeViewController: UIViewController {
         var snapshot = NSDiffableDataSourceSnapshot<Int, Row>()
         snapshot.appendSections([0])
         snapshot.appendItems(
-            [.address, .clipboard, .links, .plan, .storage, .trash, .deviceKey], toSection: 0)
+            [.account, .address, .clipboard, .links, .plan, .storage, .trash, .deviceKey], toSection: 0)
         snapshot.appendSections([1])
         #if DEBUG
         snapshot.appendItems([.debugPanel, .version], toSection: 1)
         #else
         snapshot.appendItems([.version], toSection: 1)
         #endif
-        // 没注册就没有账号可删。
+        // 没注册就没有设备可删。
         if environment.stolnk.name != nil {
             snapshot.appendSections([2])
-            snapshot.appendItems([.deleteAccount], toSection: 2)
+            snapshot.appendItems([.deleteDevice], toSection: 2)
         }
         // 行标识没有关联值，内容变了 identifier 也不变。不显式 reconfigure，diffable
         // 会比出「两次一模一样」然后什么都不做，cell 停在第一次建立时读到的值上——
@@ -282,6 +299,12 @@ extension MeViewController: UICollectionViewDelegate {
         collectionView.deselectItem(at: indexPath, animated: true)
         guard let row = dataSource.itemIdentifier(for: indexPath) else { return }
         switch row {
+        case .account:
+            if environment.stolnk.isLoggedIn {
+                navigate(AccountViewController(environment: environment))
+            } else {
+                navigate(EmailLoginViewController(environment: environment))
+            }
         case .address:
             navigate(InboxDetailViewController(environment: environment))
         case .clipboard:
@@ -298,23 +321,23 @@ extension MeViewController: UICollectionViewDelegate {
             navigate(StorageDetailViewController(environment: environment))
         case .trash:
             navigate(TrashViewController(environment: environment))
-        case .deleteAccount:
-            confirmDeleteAccount()
+        case .deleteDevice:
+            confirmDeleteDevice()
         case .deviceKey, .version:
             break
         }
     }
 
-    private func confirmDeleteAccount() {
+    private func confirmDeleteDevice() {
         let alert = UIAlertController(
-            title: R.Strings.meDeleteAccountTitle.localizedString(),
-            message: R.Strings.meDeleteAccountMessage.localizedString(),
+            title: R.Strings.meDeleteDeviceTitle.localizedString(),
+            message: R.Strings.meDeleteDeviceMessage.localizedString(),
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(
             title: R.Strings.commonCancel.localizedString(), style: .cancel))
         alert.addAction(UIAlertAction(
-            title: R.Strings.meDeleteAccount.localizedString(), style: .destructive
+            title: R.Strings.meDeleteDevice.localizedString(), style: .destructive
         ) { [weak self] _ in
             guard let self else { return }
             Task {
@@ -322,7 +345,7 @@ extension MeViewController: UICollectionViewDelegate {
                     try await self.environment.stolnk.deleteAccount()
                 } catch {
                     let failure = UIAlertController(
-                        title: R.Strings.meDeleteAccountFailed.localizedString(),
+                        title: R.Strings.meDeleteDeviceFailed.localizedString(),
                         message: error.localizedDescription,
                         preferredStyle: .alert)
                     failure.addAction(UIAlertAction(

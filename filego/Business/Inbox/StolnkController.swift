@@ -24,6 +24,8 @@ extension Notification.Name {
     static let stolnkIncomingDidChange = Notification.Name("stolnk.incoming-did-change")
     /// 非会员的自定义子域名到期，服务端释放了名字，设备暂时没有可用地址。
     static let stolnkAddressDidExpire = Notification.Name("stolnk.address-did-expire")
+    /// 邮箱账号登录状态变化（登录、退出登录、或服务端同步到新账号）。
+    static let stolnkAccountDidChange = Notification.Name("stolnk.account-did-change")
 }
 
 /**
@@ -95,6 +97,8 @@ final class StolnkController {
     private(set) var recent: [LandedFile] = []
     private(set) var name: String?
     private(set) var plan: PlanState?
+    private(set) var account: AccountInfo?
+    private(set) var accountDevices: [AccountDevice] = []
     private(set) var isEnclaveBacked = false
     private(set) var lastError: String?
 
@@ -137,6 +141,9 @@ final class StolnkController {
 
     /// 没有 deviceID 就是还没注册过——onboarding 的唯一判据。
     var isRegistered: Bool { store.snapshot.deviceID != nil }
+
+    /// 是否已登录邮箱账号。购买或恢复会员前必须先登录。
+    var isLoggedIn: Bool { account != nil }
 
     /// `.stolnk.com`，name 输入框后面跟着的那截。
     var nameSuffix: String { SiteAddress.suffix(baseHost: store.snapshot.baseHost) }
@@ -182,6 +189,7 @@ final class StolnkController {
         self.inboxes = saved.inboxes
         self.shares = saved.shares
         self.name = saved.name
+        self.account = saved.account
     }
 
     // MARK: - 启动
@@ -201,6 +209,7 @@ final class StolnkController {
         inboxes = store.snapshot.inboxes
         shares = store.snapshot.shares
         name = store.snapshot.name
+        account = store.snapshot.account
 
         let keys: DeviceIdentity
         do {
@@ -742,11 +751,72 @@ final class StolnkController {
         // 地址从“可用”变成“已失效”：服务端的清扫任务已经释放了名字。重拉一次地址，
         // 好把本机缓存的旧名字和 inbox 清掉——否则界面会继续显示一条 404 的地址。
         let wasActive = plan?.addressActive ?? true
+        let previousAccount = account
         plan = state
+        account = state.account
+        if state.account != previousAccount {
+            store.mutate { $0.account = state.account }
+            if state.account == nil { accountDevices = [] }
+            NotificationCenter.default.post(name: .stolnkAccountDidChange, object: nil)
+        }
         broadcast()
         if wasActive, state.addressActive == false {
             await refreshInboxes()
         }
+    }
+
+    // MARK: - 邮箱账号
+
+    /// 向指定邮箱发送 6 位登录验证码，返回重发冷却秒数。
+    func sendEmailCode(email: String) async throws -> Int {
+        guard let api else { throw Self.notRegistered }
+        return try await api.sendEmailCode(email: email)
+    }
+
+    /// 校验验证码并将当前设备绑定到邮箱账号，同时刷新会员权益与关联设备列表。
+    @discardableResult
+    func verifyEmailCode(email: String, code: String) async throws -> EmailVerifyResult {
+        guard let api else { throw Self.notRegistered }
+        let result = try await api.verifyEmailCode(email: email, code: code)
+        account = result.account
+        plan = result.plan
+        accountDevices = result.devices
+        store.mutate { $0.account = result.account }
+        await refreshInboxes()
+        await refreshShares()
+        broadcast()
+        NotificationCenter.default.post(name: .stolnkAccountDidChange, object: nil)
+        return result
+    }
+
+    /// 退出当前设备的邮箱登录（不删除邮箱账号与会员，只解绑本设备）。
+    func logoutAccount() async throws {
+        guard let api else { throw Self.notRegistered }
+        let updatedPlan = try await api.logoutAccount()
+        account = nil
+        accountDevices = []
+        plan = updatedPlan
+        store.mutate { $0.account = nil }
+        await refreshInboxes()
+        await refreshShares()
+        broadcast()
+        NotificationCenter.default.post(name: .stolnkAccountDidChange, object: nil)
+    }
+
+    /// 拉取当前邮箱账号及该邮箱下关联的所有设备。
+    @discardableResult
+    func refreshAccountOverview() async throws -> AccountOverview {
+        guard let api else { throw Self.notRegistered }
+        let overview = try await api.accountOverview()
+        let previousAccount = account
+        account = overview.account
+        accountDevices = overview.devices
+        if overview.account != previousAccount {
+            store.mutate { $0.account = overview.account }
+            NotificationCenter.default.post(name: .stolnkAccountDidChange, object: nil)
+        }
+        broadcast()
+        return overview
     }
 
     /// 终身买断交易交给 Worker 回查 Apple。返回 Worker 判定后的套餐。
@@ -1181,10 +1251,12 @@ final class StolnkController {
      代价最高的时候。
      */
     func forgetDevice() {
+        let wasLoggedIn = account != nil
         store.mutate { state in
             state.deviceID = nil
             state.token = nil
             state.name = nil
+            state.account = nil
             state.inboxes = []
             state.shares = []
             state.folders = [:]
@@ -1207,8 +1279,14 @@ final class StolnkController {
         shareUpload = nil
         removeIncoming(Array(incoming.keys))
         name = nil
+        plan = nil
+        account = nil
+        accountDevices = []
         status = .offline
         broadcast()
+        if wasLoggedIn {
+            NotificationCenter.default.post(name: .stolnkAccountDidChange, object: nil)
+        }
         NotificationCenter.default.post(name: .stolnkRegistrationDidChange, object: nil)
     }
 
