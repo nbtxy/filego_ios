@@ -709,11 +709,6 @@ final class StolnkController {
         }
         // 刚落地的文件花掉了额度，顺路刷新，免得配额显示滞后一个周期。
         await refreshPlan()
-        // 子域名到期后服务端的 cron 会释放名字、让地址失效。到点了就重拉一次，
-        // 好让首页、「我的」和接收文件夹显示「已到期」而不是一个已经无效的地址。
-        if let expiry = plan?.nameExpiryDate, expiry <= Date() {
-            await refreshInboxes()
-        }
         broadcast()
     }
 

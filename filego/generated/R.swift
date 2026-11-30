@@ -273,6 +273,7 @@ nonisolated enum R {
         static let proBenefitName = "pro.benefit.name"
         static let proBenefitPassword = "pro.benefit.password"
         static let proBenefitRelay = "pro.benefit.relay"
+        static let proBenefitRetention = "pro.benefit.retention"
         static let proBenefitsTitle = "pro.benefits.title"
         static let proChoosePlan = "pro.choosePlan"
         static let proCtaManage = "pro.cta.manage"

@@ -149,7 +149,7 @@ final class PlanViewController: UIViewController {
 
         let benefits = UIStackView(arrangedSubviews: [
             benefit(icon: "link", text: R.Strings.proBenefitLinks.localizedString()),
-            benefit(icon: "lock.shield", text: R.Strings.proBenefitName.localizedString()),
+            benefit(icon: "icloud", text: R.Strings.proBenefitRetention.localizedString()),
             benefit(icon: "doc.fill", text: R.Strings.proBenefitFiles.localizedString()),
             benefit(icon: "arrow.up.arrow.down", text: R.Strings.proBenefitRelay.localizedString()),
             benefit(icon: "lock.fill", text: R.Strings.proBenefitPassword.localizedString()),
@@ -356,15 +356,9 @@ final class PlanViewController: UIViewController {
             if forever {
                 statusLabel.text = R.Strings.proStatusLifetime.localizedString()
             } else {
-                // 3.1.2 的到期日，加上会员真正买到的那件事：子域名固化。
-                let until = plan?.memberExpiryDate.map {
+                statusLabel.text = plan?.memberExpiryDate.map {
                     R.Strings.proStatusActiveUntil.formatted($0.formatted(date: .long, time: .omitted))
                 } ?? R.Strings.proStatusActive.localizedString()
-                // 会员也可能是在地址到期后才订阅的：那时还没有名字，先提示设置。
-                let locked = plan?.addressActive == false
-                    ? R.Strings.nameStatusExpired.localizedString()
-                    : R.Strings.nameStatusLocked.localizedString()
-                statusLabel.text = "\(until)\n\(locked)"
             }
         } else {
             // 副标题已经解释了可选项，未开通时不再重复一行。

@@ -261,15 +261,12 @@ final class EmailLoginViewController: UIViewController {
         cooldownTimer?.invalidate()
         cooldownRemaining = max(1, seconds)
         render()
-        cooldownTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
+        cooldownTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self else {
-                    timer.invalidate()
-                    return
-                }
+                guard let self else { return }
                 self.cooldownRemaining = max(0, self.cooldownRemaining - 1)
                 if self.cooldownRemaining == 0 {
-                    timer.invalidate()
+                    self.cooldownTimer?.invalidate()
                     self.cooldownTimer = nil
                 }
                 self.render()

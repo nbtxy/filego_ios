@@ -3713,13 +3713,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This subdomain has expired. The address no longer works and the old name has been released. Set a new subdomain to receive files again; membership keeps it permanently and lets you change it any time."
+            "value": "This subdomain is no longer active. Set a new subdomain to receive files again."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这个子域名已到期，地址已失效，原名字已释放。重新设置子域名后才能继续接收文件；会员可永久保留，并可随时修改。"
+            "value": "当前没有可用子域名，请重新设置一个子域名以继续接收文件。"
           }
         }
       }
@@ -4587,6 +4587,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "每月 300 GB 中转额度"
+          }
+        }
+      }
+    },
+    "pro.benefit.retention": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline files held in cloud up to 7 days"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线文件云端暂存最长 7 天"
           }
         }
       }
