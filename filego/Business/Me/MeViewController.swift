@@ -6,6 +6,7 @@ import UIKit
 private nonisolated enum Row: Hashable {
     case account
     case address
+    case send
     case clipboard
     case links
     case plan
@@ -157,6 +158,13 @@ final class MeViewController: UIViewController {
             }
             cell.accessories = [.disclosureIndicator()]
 
+        case .send:
+            content.image = UIImage(systemName: "paperplane.fill")
+            content.imageProperties.tintColor = AppColor.FileTile.mediaForeground
+            content.text = R.Strings.meSend.localizedString()
+            content.secondaryText = nil
+            cell.accessories = [.disclosureIndicator()]
+
         case .clipboard:
             content.image = UIImage(systemName: "doc.on.clipboard")
             content.imageProperties.tintColor = AppColor.FileTile.photoForeground
@@ -261,7 +269,7 @@ final class MeViewController: UIViewController {
         var snapshot = NSDiffableDataSourceSnapshot<Int, Row>()
         snapshot.appendSections([0])
         snapshot.appendItems(
-            [.account, .address, .clipboard, .links, .plan, .storage, .trash, .deviceKey], toSection: 0)
+            [.account, .address, .send, .clipboard, .links, .plan, .storage, .trash, .deviceKey], toSection: 0)
         snapshot.appendSections([1])
         #if DEBUG
         snapshot.appendItems([.debugPanel, .version], toSection: 1)
@@ -307,6 +315,8 @@ extension MeViewController: UICollectionViewDelegate {
             }
         case .address:
             navigate(InboxDetailViewController(environment: environment))
+        case .send:
+            SendFileViewController.present(from: self, environment: environment)
         case .clipboard:
             navigate(ClipboardViewController(environment: environment))
         case .links:

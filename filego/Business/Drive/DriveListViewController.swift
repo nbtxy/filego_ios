@@ -1348,6 +1348,10 @@ final class DriveListViewController: UIViewController {
             image: UIImage(systemName: "eye.slash")
         ) { [weak self] _ in self?.promptHide(for: [node]) }
         var children = [rename, move, archiveAction, hideAction]
+        children.append(UIAction(
+            title: R.Strings.sendToDevice.localizedString(),
+            image: UIImage(systemName: "paperplane")
+        ) { [weak self] _ in self?.sendToDevice(node) })
         if !node.isFolder {
             // 只给文件，不给文件夹：一条下载链接背后是一个文件，服务端也只收一个。
             children.append(UIAction(
@@ -1494,6 +1498,15 @@ final class DriveListViewController: UIViewController {
             }
         })
         present(alert, animated: true)
+    }
+
+    /// 发送文件或文件夹到任意 `{name}.stolnk.com`（支持同账号其他设备快捷选择）。
+    private func sendToDevice(_ node: DriveNode) {
+        SendFileViewController.present(
+            from: self,
+            environment: environment,
+            files: [viewModel.fileURL(for: node)]
+        )
     }
 
     /// 把这个文件变成一条公开的下载链接。校验和表单都在 `ShareLauncher` 里——

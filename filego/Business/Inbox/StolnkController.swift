@@ -145,6 +145,14 @@ final class StolnkController {
     /// 是否已登录邮箱账号。购买或恢复会员前必须先登录。
     var isLoggedIn: Bool { account != nil }
 
+    /// 同邮箱账号下其他有可用地址的设备（用于发送文件时一键选择）。
+    var otherAccountDevices: [AccountDevice] {
+        accountDevices.filter { !$0.isCurrent && $0.addressActive && $0.name != nil }
+    }
+
+    var sendBaseHost: String { store.snapshot.baseHost }
+    var sendScheme: String { store.snapshot.scheme }
+
     /// `.stolnk.com`，name 输入框后面跟着的那截。
     var nameSuffix: String { SiteAddress.suffix(baseHost: store.snapshot.baseHost) }
 
