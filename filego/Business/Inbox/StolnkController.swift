@@ -630,7 +630,11 @@ final class StolnkController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.lanReceiver?.stopAll() }
+            MainActor.assumeIsolated {
+                self?.lanReceiver?.stopAll()
+                // 进后台主动发送 Close 帧断开 WebSocket，免得服务端把冻结进程误判为在线而跳过 APNs 推送。
+                self?.signalling?.stop()
+            }
         }
         NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification,
@@ -647,6 +651,7 @@ final class StolnkController {
                     return
                 }
                 self.clearPushBadge()
+                self.signalling?.start()
                 self.signalling?.reconnectNow()
                 // 后台期间 socket 是死的，推送全丢了：先把在途的补回来，再接已传完的。
                 await self.refreshIncoming()

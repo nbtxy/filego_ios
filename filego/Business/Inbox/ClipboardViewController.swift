@@ -1,3 +1,4 @@
+import StolnkCore
 import UIKit
 
 /// 共享剪贴板页面：对应 `{name}.stolnk.com/clip`，通过 WebSocket 与网页端实时双向同步文本。
@@ -10,6 +11,7 @@ final class ClipboardViewController: UIViewController {
     private let addressLabel = UILabel()
     private let statusDot = UIView()
     private let statusLabel = UILabel()
+    private let accountHintLabel = UILabel()
     private let copyAddressButton = UIButton(type: .system)
     private let qrButton = UIButton(type: .system)
     private let shareAddressButton = UIButton(type: .system)
@@ -19,9 +21,9 @@ final class ClipboardViewController: UIViewController {
     private let textView = UITextView()
     private let placeholderLabel = UILabel()
     private let countLabel = UILabel()
+    private let syncedHintLabel = UILabel()
 
     private let clearButton = PaperButton.secondary()
-    private let copyButton = PaperButton.primary()
 
     private var webSocketTask: URLSessionWebSocketTask?
     private var urlSession: URLSession?
@@ -34,6 +36,7 @@ final class ClipboardViewController: UIViewController {
     private var isActive = false
     private var foregroundObserver: (any NSObjectProtocol)?
     private var stateObserver: (any NSObjectProtocol)?
+    private var accountObserver: (any NSObjectProtocol)?
 
     init(environment: AppEnvironment) {
         self.environment = environment
@@ -45,6 +48,7 @@ final class ClipboardViewController: UIViewController {
     deinit {
         if let foregroundObserver { NotificationCenter.default.removeObserver(foregroundObserver) }
         if let stateObserver { NotificationCenter.default.removeObserver(stateObserver) }
+        if let accountObserver { NotificationCenter.default.removeObserver(accountObserver) }
     }
 
     override func viewDidLoad() {
@@ -93,6 +97,11 @@ final class ClipboardViewController: UIViewController {
         statusLabel.textColor = AppColor.textSecondary
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
+        accountHintLabel.font = AppTypography.metaSmall
+        accountHintLabel.textColor = AppColor.textSecondary
+        accountHintLabel.numberOfLines = 0
+        accountHintLabel.translatesAutoresizingMaskIntoConstraints = false
+
         configureIconButton(copyAddressButton, symbol: "doc.on.doc", label: R.Strings.driveImportCopyAddress.localizedString()) { [weak self] in
             self?.copyAddress()
         }
@@ -116,6 +125,7 @@ final class ClipboardViewController: UIViewController {
 
         addressCard.addSubview(addressLabel)
         addressCard.addSubview(statusRow)
+        addressCard.addSubview(accountHintLabel)
         addressCard.addSubview(iconStack)
 
         AppMaterial.raise(editorCard, radius: AppRadius.card)
@@ -166,6 +176,13 @@ final class ClipboardViewController: UIViewController {
         editorWell.addSubview(placeholderLabel)
         editorCard.addSubview(countLabel)
 
+        syncedHintLabel.text = R.Strings.clipSyncedToSystem.localizedString()
+        syncedHintLabel.font = AppTypography.metaSmall
+        syncedHintLabel.textColor = AppColor.FileTile.folderForeground
+        syncedHintLabel.isHidden = true
+        syncedHintLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(syncedHintLabel)
+
         var clearConfig = clearButton.configuration ?? .plain()
         clearConfig.title = R.Strings.clipClear.localizedString()
         clearConfig.image = UIImage(systemName: "trash")
@@ -173,22 +190,7 @@ final class ClipboardViewController: UIViewController {
         clearButton.configuration = clearConfig
         clearButton.addAction(UIAction { [weak self] _ in self?.clearText() }, for: .touchUpInside)
         clearButton.translatesAutoresizingMaskIntoConstraints = false
-
-        var copyConfig = copyButton.configuration ?? .plain()
-        copyConfig.title = R.Strings.clipCopy.localizedString()
-        copyConfig.image = UIImage(systemName: "doc.on.doc")
-        copyConfig.imagePadding = 6
-        copyConfig.baseForegroundColor = AppColor.white
-        copyButton.configuration = copyConfig
-        copyButton.addAction(UIAction { [weak self] _ in self?.copyContent() }, for: .touchUpInside)
-        copyButton.translatesAutoresizingMaskIntoConstraints = false
-
-        let buttonRow = UIStackView(arrangedSubviews: [clearButton, copyButton])
-        buttonRow.axis = .horizontal
-        buttonRow.spacing = 12
-        buttonRow.distribution = .fillEqually
-        buttonRow.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(buttonRow)
+        view.addSubview(clearButton)
 
         let tapOutside = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
         tapOutside.cancelsTouchesInView = false
@@ -208,15 +210,19 @@ final class ClipboardViewController: UIViewController {
 
             statusRow.topAnchor.constraint(equalTo: addressLabel.bottomAnchor, constant: 6),
             statusRow.leadingAnchor.constraint(equalTo: addressLabel.leadingAnchor),
-            statusRow.bottomAnchor.constraint(equalTo: addressCard.bottomAnchor, constant: -14),
 
-            iconStack.centerYAnchor.constraint(equalTo: addressCard.centerYAnchor),
+            accountHintLabel.topAnchor.constraint(equalTo: statusRow.bottomAnchor, constant: 4),
+            accountHintLabel.leadingAnchor.constraint(equalTo: addressLabel.leadingAnchor),
+            accountHintLabel.trailingAnchor.constraint(equalTo: addressCard.trailingAnchor, constant: -16),
+            accountHintLabel.bottomAnchor.constraint(equalTo: addressCard.bottomAnchor, constant: -12),
+
+            iconStack.topAnchor.constraint(equalTo: addressCard.topAnchor, constant: 8),
             iconStack.trailingAnchor.constraint(equalTo: addressCard.trailingAnchor, constant: -10),
 
             editorCard.topAnchor.constraint(equalTo: addressCard.bottomAnchor, constant: 14),
             editorCard.leadingAnchor.constraint(equalTo: addressCard.leadingAnchor),
             editorCard.trailingAnchor.constraint(equalTo: addressCard.trailingAnchor),
-            editorCard.bottomAnchor.constraint(equalTo: buttonRow.topAnchor, constant: -16),
+            editorCard.bottomAnchor.constraint(equalTo: syncedHintLabel.topAnchor, constant: -8),
 
             editorWell.topAnchor.constraint(equalTo: editorCard.topAnchor, constant: 14),
             editorWell.leadingAnchor.constraint(equalTo: editorCard.leadingAnchor, constant: 14),
@@ -235,10 +241,14 @@ final class ClipboardViewController: UIViewController {
             countLabel.leadingAnchor.constraint(equalTo: editorCard.leadingAnchor, constant: 16),
             countLabel.bottomAnchor.constraint(equalTo: editorCard.bottomAnchor, constant: -12),
 
-            buttonRow.leadingAnchor.constraint(equalTo: addressCard.leadingAnchor),
-            buttonRow.trailingAnchor.constraint(equalTo: addressCard.trailingAnchor),
-            buttonRow.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -14),
-            buttonRow.heightAnchor.constraint(equalToConstant: 48)
+            syncedHintLabel.leadingAnchor.constraint(equalTo: addressCard.leadingAnchor, constant: 4),
+            syncedHintLabel.trailingAnchor.constraint(equalTo: addressCard.trailingAnchor, constant: -4),
+            syncedHintLabel.bottomAnchor.constraint(equalTo: clearButton.topAnchor, constant: -10),
+
+            clearButton.leadingAnchor.constraint(equalTo: addressCard.leadingAnchor),
+            clearButton.trailingAnchor.constraint(equalTo: addressCard.trailingAnchor),
+            clearButton.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -14),
+            clearButton.heightAnchor.constraint(equalToConstant: 48)
         ])
     }
 
@@ -269,6 +279,11 @@ final class ClipboardViewController: UIViewController {
         copyAddressButton.isEnabled = hasURL
         qrButton.isEnabled = hasURL
         shareAddressButton.isEnabled = hasURL
+        if let email = environment.stolnk.account?.email {
+            accountHintLabel.text = R.Strings.clipAccountShared.formatted(email)
+        } else {
+            accountHintLabel.text = R.Strings.clipAccountSignInHint.localizedString()
+        }
     }
 
     private func updateStatus(connected: Bool, reconnecting: Bool) {
@@ -289,7 +304,6 @@ final class ClipboardViewController: UIViewController {
         let text = textView.text ?? ""
         placeholderLabel.isHidden = !text.isEmpty
         clearButton.isEnabled = !text.isEmpty
-        copyButton.isEnabled = !text.isEmpty
         countLabel.text = R.Strings.clipCharCount.formatted(Int64(text.count))
     }
 
@@ -310,6 +324,19 @@ final class ClipboardViewController: UIViewController {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.updateAddress() }
+        }
+        accountObserver = NotificationCenter.default.addObserver(
+            forName: .stolnkAccountDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.updateAddress()
+                if self.isActive {
+                    self.reconnectNow()
+                }
+            }
         }
     }
 
@@ -338,17 +365,19 @@ final class ClipboardViewController: UIViewController {
         present(controller, animated: true)
     }
 
-    private func copyContent() {
-        let text = textView.text ?? ""
-        guard !text.isEmpty else { return }
+    private func syncToSystemClipboard(_ text: String) {
+        guard !text.isEmpty else {
+            syncedHintLabel.isHidden = true
+            return
+        }
         UIPasteboard.general.string = text
-        HapticManager.notification(.success)
-        PaperToast.show(R.Strings.clipCopied.localizedString(), in: view)
+        syncedHintLabel.isHidden = false
     }
 
     private func clearText() {
         debounceTask?.cancel()
         textView.text = ""
+        syncedHintLabel.isHidden = true
         updateControls()
         HapticManager.selection()
         sendClipUpdate("")
@@ -383,6 +412,7 @@ final class ClipboardViewController: UIViewController {
 
     private func reconnectNow() {
         reconnectAttempt = 0
+        currentVersion = 0
         connectSocket()
     }
 
@@ -453,6 +483,7 @@ final class ClipboardViewController: UIViewController {
                     textView.text = text
                     isApplyingRemote = false
                     updateControls()
+                    syncToSystemClipboard(text)
                 }
             }
         } else if type == "clip.ack", let version = (json["version"] as? NSNumber)?.intValue {
@@ -465,9 +496,10 @@ final class ClipboardViewController: UIViewController {
     private func scheduleSendUpdate(_ text: String) {
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 120_000_000)
-            guard !Task.isCancelled else { return }
-            self?.sendClipUpdate(text)
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.sendClipUpdate(text)
+            self.syncToSystemClipboard(text)
         }
     }
 
@@ -505,6 +537,8 @@ extension ClipboardViewController: UITextViewDelegate {
     func textViewDidChange(_ textView: UITextView) {
         guard !isApplyingRemote else { return }
         updateControls()
+        // 中文等输入法拼写候选态暂不发送，等选词上屏后再防抖同步。
+        guard textView.markedTextRange == nil else { return }
         scheduleSendUpdate(textView.text ?? "")
     }
 }

@@ -160,7 +160,7 @@ final class AccountViewController: UIViewController {
             var content = UIListContentConfiguration.subtitleCell()
             content.applyPaperColors()
             content.image = UIImage(systemName: device.isCurrent ? "iphone.radiowaves.left.and.right" : "desktopcomputer")
-            content.imageProperties.tintColor = device.isCurrent
+            content.imageProperties.tintColor = device.online
                 ? AppColor.FileTile.folderForeground
                 : AppColor.textSecondary
 
@@ -170,12 +170,20 @@ final class AccountViewController: UIViewController {
                 content.text = R.Strings.accountDeviceNoAddress.localizedString()
             }
 
-            let seen = Self.relativeDateFormatter.localizedString(for: device.lastSeenDate, relativeTo: Date())
+            let statusText = device.online
+                ? R.Strings.accountDeviceOnline.localizedString()
+                : R.Strings.accountDeviceOffline.localizedString()
             if device.isCurrent {
-                content.secondaryText = R.Strings.accountDeviceCurrentSubtitle.formatted(seen)
+                content.secondaryText = R.Strings.accountDeviceCurrentStatus.formatted(statusText)
+            } else if device.online {
+                content.secondaryText = statusText
             } else {
-                content.secondaryText = R.Strings.accountDeviceLastSeen.formatted(seen)
+                let seen = Self.relativeDateFormatter.localizedString(for: device.lastSeenDate, relativeTo: Date())
+                content.secondaryText = R.Strings.accountDeviceOfflineLastSeen.formatted(statusText, seen)
             }
+            content.secondaryTextProperties.color = device.online
+                ? AppColor.FileTile.folderForeground
+                : AppColor.textSecondary
             cell.accessories = []
             cell.contentConfiguration = content
 

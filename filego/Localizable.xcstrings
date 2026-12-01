@@ -52,6 +52,23 @@
         }
       }
     },
+    "account.device.currentStatus": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前设备 · %@"
+          }
+        }
+      }
+    },
     "account.device.currentSubtitle": {
       "extractionState": "manual",
       "localizations": {
@@ -99,6 +116,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂无可用地址"
+          }
+        }
+      }
+    },
+    "account.device.offline": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线"
+          }
+        }
+      }
+    },
+    "account.device.offlineLastSeen": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Last active %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 最近活跃 %@"
+          }
+        }
+      }
+    },
+    "account.device.online": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Online"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在线"
           }
         }
       }
@@ -647,6 +715,40 @@
         }
       }
     },
+    "clip.accountShared": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared with all devices under %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已与 %@ 账号下的所有设备共享"
+          }
+        }
+      }
+    },
+    "clip.accountSignInHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with the same email on other devices to share this clipboard."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录同一邮箱账号后，所有设备共享此剪贴板。"
+          }
+        }
+      }
+    },
     "clip.charCount": {
       "extractionState": "stale",
       "localizations": {
@@ -796,6 +898,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新连接中…"
+          }
+        }
+      }
+    },
+    "clip.syncedToSystem": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced to system clipboard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同步到系统剪贴板"
           }
         }
       }
