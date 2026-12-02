@@ -589,7 +589,11 @@ final class SendFileViewController: UIViewController {
         sendTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let inbox = try await self.sender.resolve(origin: parsed.origin, label: parsed.label)
+                let inbox = try await self.sender.resolve(
+                    origin: parsed.origin,
+                    label: parsed.label,
+                    authToken: self.environment.stolnk.currentDeviceToken
+                )
                 if inbox.paused {
                     throw SendError.inboxPaused(inbox.displayName)
                 }

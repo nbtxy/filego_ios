@@ -152,6 +152,7 @@ final class StolnkController {
 
     var sendBaseHost: String { store.snapshot.baseHost }
     var sendScheme: String { store.snapshot.scheme }
+    var currentDeviceToken: String? { store.snapshot.token }
 
     /// `.stolnk.com`，name 输入框后面跟着的那截。
     var nameSuffix: String { SiteAddress.suffix(baseHost: store.snapshot.baseHost) }
