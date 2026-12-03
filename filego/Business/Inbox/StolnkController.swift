@@ -154,6 +154,14 @@ final class StolnkController {
     var sendScheme: String { store.snapshot.scheme }
     var currentDeviceToken: String? { store.snapshot.token }
 
+    var linksPageURL: String? {
+        guard let name = self.name else { return nil }
+        if let base = inbox?.url {
+            return base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/link"
+        }
+        return "\(store.snapshot.scheme)://\(name).\(store.snapshot.baseHost)/link"
+    }
+
     /// `.stolnk.com`，name 输入框后面跟着的那截。
     var nameSuffix: String { SiteAddress.suffix(baseHost: store.snapshot.baseHost) }
 
@@ -279,7 +287,7 @@ final class StolnkController {
      */
     func register(name chosen: String) async -> Bool {
         guard let keys = identityKeys ?? (try? DeviceIdentity.loadOrCreate()) else {
-            lastError = "无法创建设备密钥"
+            lastError = R.Strings.deviceErrorKeyFailed.localizedString()
             broadcast()
             return false
         }
@@ -1156,7 +1164,7 @@ final class StolnkController {
     }
 
     private static var notRegistered: APIError {
-        APIError(status: 0, code: "no_device", message: "还没有注册。")
+        APIError(status: 0, code: "no_device", message: R.Strings.deviceErrorNotRegistered.localizedString())
     }
 
     func folder(for inboxID: String) -> URL? { store.folder(for: inboxID) }

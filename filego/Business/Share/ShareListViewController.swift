@@ -2,11 +2,14 @@ import StolnkCore
 import UIKit
 
 private nonisolated enum Section: Hashable {
+    case summary
     case shares
     case note
 }
 
 private nonisolated enum Row: Hashable {
+    /// 汇总页 `{name}.stolnk.com/link`，点击直接复制。
+    case summary(String)
     /// 带上整条 summary，否则改完路径、暂停或撤回之后这一行不会重绘：diffable 只认
     /// item 本身的相等性，一个只带 id 的行在前后是同一个 item。
     case share(ShareSummary)
@@ -85,6 +88,19 @@ final class ShareListViewController: UIViewController {
     private func configure(_ cell: UICollectionViewListCell, for row: Row) {
         PaperListCellStyle.apply(to: cell)
         switch row {
+        case .summary(let url):
+            var content = UIListContentConfiguration.subtitleCell()
+            content.applyPaperColors()
+            content.image = UIImage(systemName: "link.circle.fill")
+            content.imageProperties.tintColor = AppColor.FileTile.folderForeground
+            content.text = R.Strings.shareSummaryTitle.localizedString()
+            content.textProperties.font = AppTypography.rowName
+            content.secondaryText = url.replacingOccurrences(of: "https://", with: "")
+            content.secondaryTextProperties.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+            content.secondaryTextProperties.color = AppColor.textSecondary
+            cell.contentConfiguration = content
+            cell.accessories = [.label(text: R.Strings.shareSummaryTapToCopy.localizedString())]
+
         case .share(let share):
             var content = UIListContentConfiguration.subtitleCell()
             content.applyPaperColors()
@@ -136,6 +152,10 @@ final class ShareListViewController: UIViewController {
         guard dataSource != nil else { return }
         let shares = environment.stolnk.shares
         var snapshot = NSDiffableDataSourceSnapshot<Section, Row>()
+        if let summaryURL = environment.stolnk.linksPageURL {
+            snapshot.appendSections([.summary])
+            snapshot.appendItems([.summary(summaryURL)], toSection: .summary)
+        }
         snapshot.appendSections([.shares, .note])
         let member = environment.stolnk.plan?.isPro == true
         var rows = shares.map(Row.share)
@@ -149,6 +169,27 @@ final class ShareListViewController: UIViewController {
 extension ShareListViewController: UICollectionViewDelegate {
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         collectionView.deselectItem(at: indexPath, animated: true)
+        if case .summary(let url) = dataSource.itemIdentifier(for: indexPath) {
+            UIPasteboard.general.string = url
+            let generator = UINotificationFeedbackGenerator()
+            generator.notificationOccurred(.success)
+            let alert = UIAlertController(
+                title: R.Strings.shareSummaryCopied.localizedString(),
+                message: url,
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(
+                title: R.Strings.shareSummaryOpenInBrowser.localizedString(),
+                style: .default
+            ) { _ in
+                if let target = URL(string: url) {
+                    UIApplication.shared.open(target)
+                }
+            })
+            alert.addAction(UIAlertAction(title: R.Strings.commonOk.localizedString(), style: .cancel))
+            present(alert, animated: true)
+            return
+        }
         if case .memberGate = dataSource.itemIdentifier(for: indexPath) {
             return PlanViewController.present(from: self, environment: environment)
         }
@@ -161,7 +202,7 @@ extension ShareListViewController: UICollectionViewDelegate {
         _ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath
     ) -> Bool {
         switch dataSource.itemIdentifier(for: indexPath) {
-        case .share, .memberGate: return true
+        case .summary, .share, .memberGate: return true
         default: return false
         }
     }

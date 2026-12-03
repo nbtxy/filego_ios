@@ -24,7 +24,7 @@ function option(name, fallback) {
   return index >= 0 && argv[index + 1] ? argv[index + 1] : fallback;
 }
 const APP_ID = "6798472788";
-const VERSION = process.env.APP_VERSION ?? "1.0.7";
+const VERSION = process.env.APP_VERSION ?? "1.1.0";
 const DISPLAY_TYPE = option("--display-type", "APP_IPHONE_67");
 const ROOT = resolve(option("--root", "fastlane/screenshots"));
 const LOCALES = ["en-US", "zh-Hans", "zh-Hant"];

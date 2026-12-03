@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** 同步已存在的 Stolnk 会员年度订阅文案与 US$1.99 基准价格；重复运行幂等。 */
+/** 同步已存在的 Stolnk 会员年度订阅文案与 US$4.99 早鸟基准价格；重复运行幂等。 */
 import { readFileSync } from "node:fs";
 import { createSign, createPrivateKey } from "node:crypto";
 
@@ -9,12 +9,11 @@ const PRODUCT_ID = "com.nbtxy.filego.member.yearly";
 const GROUP_REFERENCE_NAME = "Stolnk Membership";
 const SUBSCRIPTION_REFERENCE_NAME = "Stolnk Membership Yearly";
 const BASE_TERRITORY = "USA";
-const TARGET_PRICE = "1.99";
+const TARGET_PRICE = "4.99";
 const REVIEW_NOTE =
-  "Auto-renewable yearly membership: download links for files, a permanent " +
-  "subdomain (otherwise expires 7 days after registration), " +
-  "20 GB files, 300 GB/month relay, and password-protected links. " +
-  "Paywall: Me tab -> Membership, or Create download link.";
+  "Auto-renewable yearly membership (Early Bird $4.99/year): download links for files, " +
+  "7-day offline cloud hold, 20 GB files, 300 GB/month relay, and password-protected links, " +
+  "synced across devices under the same email. Paywall: Me tab -> Membership, or Create download link.";
 
 // 订阅 id / 组 id 不写死：商品是后建的，按 productId 现查，脚本可重复运行。
 let GROUP_ID;
@@ -59,7 +58,7 @@ function requiredFor(GROUP_ID, SUBSCRIPTION_ID) {
     attributes: {
       locale: "zh-Hans",
       name: "Stolnk 会员",
-      description: "下载链接与永久子域名，每年 $1.99",
+      description: "下载链接、7 天暂存与跨端同步（早鸟价）",
     },
   },
   {
@@ -72,7 +71,7 @@ function requiredFor(GROUP_ID, SUBSCRIPTION_ID) {
     attributes: {
       locale: "zh-Hant",
       name: "Stolnk 會員",
-      description: "下載連結與永久子網域，每年 $1.99",
+      description: "下載連結、7 天暫存與跨裝置同步（早鳥價）",
     },
   },
   {
@@ -85,7 +84,7 @@ function requiredFor(GROUP_ID, SUBSCRIPTION_ID) {
     attributes: {
       locale: "en-US",
       name: "Stolnk Membership",
-      description: "Download links and a permanent subdomain.",
+      description: "Download links, 7-day hold & multi-device.",
     },
   },
   ];
@@ -189,10 +188,18 @@ for (const item of REQUIRED) {
     }
     // locale 是创建后不可变属性；ASC 的 PATCH 只接受可编辑的 name / description。
     const { locale: _, ...updateAttributes } = item.attributes;
-    await mutate("PATCH", `/v1/${item.type}/${match.id}`, {
-      data: { type: item.type, id: match.id, attributes: updateAttributes },
-    });
-    console.log(`${item.type} ${item.attributes.locale}: ${APPLY ? "已更新" : "需要更新"}`);
+    try {
+      await mutate("PATCH", `/v1/${item.type}/${match.id}`, {
+        data: { type: item.type, id: match.id, attributes: updateAttributes },
+      });
+      console.log(`${item.type} ${item.attributes.locale}: ${APPLY ? "已更新" : "需要更新"}`);
+    } catch (error) {
+      if (String(error.message).includes("UNMODIFIABLE")) {
+        console.log(`${item.type} ${item.attributes.locale}: 当前状态不可直接编辑（跳过，继续同步价格）`);
+      } else {
+        throw error;
+      }
+    }
     continue;
   }
   await mutate("POST", item.postEndpoint, {
@@ -302,10 +309,19 @@ console.log(
 console.log(`仍需同步: ${missing.length} 个地区`);
 
 if (APPLY && missing.length) {
+  const isApproved = subscription.data.attributes.state === "APPROVED";
+  // 已过审订阅不允许再创建无 startDate 的初始价，必须传一个未来生效日期（YYYY-MM-DD）。
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const priceAttributes = isApproved
+    ? { startDate: tomorrow, preserveCurrentPrice: true }
+    : { preserveCurrentPrice: true };
+  if (isApproved) {
+    console.log(`订阅已过审，将从 ${tomorrow} 起生效新价格（老订阅用户保留原价）`);
+  }
   const setPrice = async ([, point]) => asc("POST", "/v1/subscriptionPrices", {
     data: {
       type: "subscriptionPrices",
-      attributes: { preserveCurrentPrice: false },
+      attributes: priceAttributes,
       relationships: {
         subscription: { data: { type: "subscriptions", id: SUBSCRIPTION_ID } },
         subscriptionPricePoint: {

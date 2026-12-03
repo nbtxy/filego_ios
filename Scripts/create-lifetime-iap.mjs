@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 const APPLY = process.argv.includes("--apply");
 const APP_ID = "6798472788";
 const PRODUCT_ID = "com.nbtxy.filego.member.lifetime";
-const TARGET_PRICE = "9.99";
+const TARGET_PRICE = "14.99";
 const BASE_TERRITORY = "USA";
 
 // Apple limits these to 30 and 45 characters respectively.

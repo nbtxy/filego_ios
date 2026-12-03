@@ -6,8 +6,8 @@ import UIKit
  「我的 → 会员」，也是全 App 唯一的付费墙。
 
  App 免费下载，会员有两种买法（`MembershipService`）：
- - 年度自动续期订阅 $1.99/年；
- - 终身买断 $9.99，一次付费，不再续订。
+ - 年度自动续期订阅 $4.99/年（早鸟价）；
+ - 终身买断 $14.99（早鸟价），一次付费，不再续订。
 
  这一屏要满足 App Store 3.1.2：价格与周期写清楚、写明订阅会自动续期且可随时在
  Apple ID 设置里取消、写明终身版是一次性购买、给出使用条款与隐私政策链接、
@@ -409,11 +409,11 @@ final class PlanViewController: UIViewController {
         var disclosures: [String] = []
         if !member {
             disclosures.append(
-                R.Strings.proAutoRenewDisclosure.formatted(yearlyPrice ?? "$1.99"))
+                R.Strings.proAutoRenewDisclosure.formatted(yearlyPrice ?? "US$4.99"))
         }
         if !forever {
             disclosures.append(
-                R.Strings.proLifetimeDisclosure.formatted(lifetimePrice ?? "$9.99"))
+                R.Strings.proLifetimeDisclosure.formatted(lifetimePrice ?? "US$14.99"))
         }
         disclosureLabel.text = disclosures.isEmpty ? nil : disclosures.joined(separator: "\n\n")
         disclosureLabel.isHidden = disclosures.isEmpty

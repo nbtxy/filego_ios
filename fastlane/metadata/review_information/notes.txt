@@ -1,34 +1,35 @@
 ENGLISH
 
-1. No sign-in and no demo account. On first launch choose an available name (3–20 lowercase letters, digits or hyphens). The identity is a key pair generated on the device; no email or password.
+1. No sign-in required for core receiving. On first launch, choose an available subdomain (3–20 lowercase letters, digits, or hyphens). The device identity is a key pair generated in Secure Enclave. Email OTP sign-in (Me → Email Account) is optional and used to link devices, sync Shared Clipboard, and bind membership across devices.
 
-2. Receiving: each device has one address, https://yourname.stolnk.com (no paths). Open Received with the bottom-left button on the Drive home screen, or Me → address. Open that address in Safari on any device and upload a file; it is encrypted in the browser and arrives in Received. Keep the app in the foreground.
+2. Receiving: each device has one permanent address, https://yourname.stolnk.com. Open Received with the bottom-left button on the Drive home screen, or Me → My address. Open that address in Safari on any device and upload a file; it is encrypted in the browser and arrives in Received. Push notifications alert the user when offline files are waiting.
 
-3. Sending: tap ⋯ next to a file → Create download link. The https://yourname.stolnk.com/~code link downloads in any browser. Download links are not end-to-end encrypted; the form says so.
+3. Sending:
+   (a) Send to Device (Me → Send Files): send files or folders to any Stolnk subdomain or another linked device (LAN direct transfer on the same Wi-Fi, or cloud relay).
+   (b) Download Links (tap ⋯ next to a file → Create download link): creates an https://yourname.stolnk.com/~code link downloadable in any browser. Download links are not end-to-end encrypted; the form explicitly states this.
 
-4. Pricing: free download with two optional in-app purchases, both sold only through StoreKit inside the app (Me → Membership); there is no login, license key, redemption field or external purchase link. The website only describes them and links to the App Store.
-   (a) Stolnk Membership: auto-renewing subscription, com.nbtxy.filego.member.yearly, $1.99/year, group "Stolnk Membership".
-   (b) Stolnk Lifetime: one-time non-consumable, com.nbtxy.filego.member.lifetime, $9.99, no renewal.
-   Non-members can receive files but cannot create download links and use free limits (2 GB files, 3 GB/month relay, no passwords). Members can create links, keep their subdomain permanently (editable any time), and get 20 GB files, 300 GB/month relay and password-protected links. A non-member's custom subdomain lasts 7 days, then the address stops working and the name is released; the user must set a new subdomain. Previous $1.99 paid-download buyers get one year of membership free; the previous $14.99 lifetime product is no longer sold but is still honoured for its buyers. Terms, both prices, Restore Purchases, Manage Subscription, Terms of Use (Apple standard EULA) and Privacy Policy are on the membership screen. Stolnk is iPhone-only; the former Mac and Windows apps are discontinued and nothing is sold outside the App Store.
-   Sandbox: use TestFlight or Settings → App Store → Sandbox Account. Buy either option from Me → Membership or Create download link. A sandbox yearly subscription renews in about 1 hour; the lifetime purchase never renews. After expiry links pause and the subdomain returns to the 7-day rule. Restore Purchases syncs both products; with no purchase, Create download link shows the membership screen.
+4. Pricing & In-App Purchases: free download with two optional in-app purchases sold exclusively through StoreKit inside the app (Me → Membership). There are no external purchase links or license redemption fields. Email sign-in is required before purchasing or restoring so membership binds to the user's email account and syncs across their devices.
+   (a) Stolnk Membership: auto-renewing subscription, com.nbtxy.filego.member.yearly, $4.99/year (Early Bird), group "Stolnk Membership".
+   (b) Stolnk Lifetime: one-time non-consumable, com.nbtxy.filego.member.lifetime, $14.99 (Early Bird), no renewal.
+   Custom subdomains are permanent and editable for all users (free and members alike). Non-members can receive and send files with free limits (2 GB/file, 3 GB/month relay, 24h offline retention). Members unlock download links (up to 30 days, password protection), 7-day offline cloud retention, 20 GB/file, and 300 GB/month relay. Previous $14.99 lifetime buyers are still honoured on Restore Purchases. Terms, dynamic StoreKit prices, Restore Purchases, Manage Subscription, Terms of Use (Apple standard EULA), and Privacy Policy are on the membership screen.
 
-5. Account deletion: Me → Delete account. It deletes the name, address, links and all server-side data for the device immediately.
+5. Device deletion: Me → Delete Device immediately releases the subdomain, invalidates all addresses and download links on this device, deletes pending server-side files, and signs out this device (without affecting the email account or membership).
 
-6. HTML and Markdown previews are local file previews, not a general browser. Both load remote images automatically and ask before full-page external navigation. AI-generated HTML renders as a page and Markdown is typeset.
+6. HTML and Markdown previews are local file previews, not a general browser. Both load remote images automatically and ask before full-page external navigation.
 
-7. Local file tools & clipboard: long-press for multi-select, local ZIP/TAR/GZ compression & extraction, optional password-protected hidden vault (Library/Application Support/StolnkVault, revealed via Search), Save to Photos (NSPhotoLibraryAddUsageDescription), and Shared Clipboard (Me → Shared Clipboard, synced in real time with https://yourname.stolnk.com/clip).
+7. Local file tools & clipboard: long-press for multi-select, local ZIP/TAR/GZ compression & extraction, optional password-protected hidden vault (Library/Application Support/StolnkVault, revealed via Search), batch Save to Photos (NSPhotoLibraryAddUsageDescription), and Shared Clipboard (Me → Shared Clipboard, synced in real time with https://yourname.stolnk.com/clip and linked devices).
 
-8. No ads, ATT prompt, analytics SDK or third-party tracking. Backend: https://stolnk.com on Cloudflare.
+8. No ads, ATT prompt, analytics SDK, or third-party tracking. Backend: https://stolnk.com on Cloudflare.
 
 9. Encryption: only Apple CryptoKit standard algorithms (P-256, AES-GCM, HKDF, SHA-256); export exemption.
 
 中文
 
-1. 无需登录或演示账号；首次启动选一个可用名字，身份是设备生成的密钥对。
-2. 接收：每台设备一个地址 https://yourname.stolnk.com；从首页左下角或「我的」进入「收到的文件」，任意浏览器上传。
-3. 发送：文件右侧 ⋯ → 创建下载链接（非端到端加密，表单已说明）。
-4. 定价：免费下载，仅通过 App 内 StoreKit（我的 → 会员）提供两项可选内购：年订阅 com.nbtxy.filego.member.yearly ($1.99/年) 与终身版 com.nbtxy.filego.member.lifetime ($9.99 一次性)。非会员限额 2 GB/文件、3 GB/月中转，子域名 7 天失效；会员 20 GB/文件、300 GB/月中转、永久子域名、下载链接与密码保护。旧付费用户赠一年会员。仅 iPhone 版。沙盒支持购买与恢复购买。
-5. 删除账号：「我的 → 删除账号」。
+1. 接收文件无需登录或演示账号；首次启动选一个可用子域名，设备身份为安全隔区生成的密钥对。邮箱验证码登录（我的 → 邮箱账号）为可选项，用于多设备关联、同步剪贴板与绑定会员权益。
+2. 接收：每台设备拥有永久收件地址 https://yourname.stolnk.com，任意浏览器即可加密上传；离线文件到达时会通过推送通知提醒。
+3. 发送：支持「发送到设备」（局域网直传或云端中转）及「创建下载链接」（会员功能，非端到端加密，表单已明确说明）。
+4. 定价：免费下载，仅通过 App 内 StoreKit（我的 → 会员）提供年度订阅（com.nbtxy.filego.member.yearly，早鸟价 $4.99/年）与终身买断（com.nbtxy.filego.member.lifetime，早鸟价 $14.99 一次性），无外部购买链接。购买/恢复前需登录邮箱以便会员绑定到邮箱账号并跨设备同步。所有用户的子域名均为永久归属且可随时修改；会员解锁下载链接、密码保护、7 天离线暂存、20 GB 单文件与 300 GB/月中转额度。
+5. 删除设备：「我的 → 删除设备」立即释放子域名并删除本机服务端数据。
 6. HTML/Markdown 为本地预览，自动加载远程图片，外链跳转先询问。
-7. 本地功能：长按多选、ZIP/TAR/GZ 压缩解压、带密码的本地私有隐藏目录（搜索输入密码查看，选目录取消隐藏）、图片视频保存到相册（仅添加权限）。
+7. 本地功能：长按多选、ZIP/TAR/GZ 压缩解压、带密码的本地隐藏目录（搜索输入密码查看）、批量保存到相册（仅添加权限）、共享剪贴板。
 8. 无广告/ATT/统计 SDK；仅用 CryptoKit 标准加密（P-256/AES-GCM/HKDF/SHA-256）。

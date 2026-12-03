@@ -1,6 +1,5 @@
-• New Shared Clipboard ({name}.stolnk.com/clip): edit text on your iPhone or any browser with real-time two-way sync and one-tap copy
-• Save previewed photos and videos directly to your Photos library
-• Long-press any item to enter multi-select mode for batch move, compress, hide, share, and delete
-• Built-in file compression (ZIP) and extraction (ZIP, TAR, TAR.GZ, GZ)
-• Hide files and folders with a password into a private vault excluded from storage usage — enter the password in Search to reveal and unhide them to any folder
-• Markdown previews now load remote images automatically without an extra menu toggle
+• New Send Files feature: send files and folders from iPhone directly to any Stolnk subdomain or your linked devices, with automatic LAN direct transfer and cloud relay
+• Optional Email Account sign-in: link your devices, see online status and device platform, and sync membership and Shared Clipboard across iPhone, Mac, and Windows
+• Updated benefits: custom subdomains are now permanent for everyone and editable anytime; membership offline cloud retention extended to 7 days
+• Added batch Save to Photos, offline file push notifications, and manual cleanup for interrupted uploads
+• Refined in-app copy and polish
