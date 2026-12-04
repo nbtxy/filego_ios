@@ -150,7 +150,7 @@ final class MeViewController: UIViewController {
                 content.secondaryTextProperties.color = status.needsName
                     ? AppColor.danger : AppColor.textSecondary
             } else if stolnk.isRegistered, stolnk.plan == nil {
-                // 重装后刚从 Keychain 恢复 deviceID、还没拉回服务端状态前，留空而不是误报「未设置」。
+                // 已注册但尚未拉回服务端状态前，留空而不是误报「未设置」。
                 content.secondaryText = nil
             } else {
                 content.secondaryText = R.Strings.meAddressNone.localizedString()
