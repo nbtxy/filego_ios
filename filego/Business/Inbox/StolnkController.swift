@@ -223,6 +223,26 @@ final class StolnkController {
         else if obj["account"] is NSNull { account = nil }
         if let v = obj["accountDevices"], let d = try? JSONSerialization.data(withJSONObject: v),
            let parsed = try? decoder.decode([AccountDevice].self, from: d) { accountDevices = parsed }
+        if let recvArr = obj["receivedFiles"] as? [[String: Any]] {
+            recent = recvArr.compactMap { item -> LandedFile? in
+                guard let fid = item["fileId"] as? String,
+                      let fname = item["name"] as? String else { return nil }
+                let path = (item["path"] as? String) ?? ""
+                let size = (item["size"] as? Int) ?? Int((item["size"] as? Double) ?? 0)
+                let inboxName = (item["inboxName"] as? String) ?? ""
+                let landedAtMs = (item["landedAt"] as? Double) ?? Double((item["landedAt"] as? Int64) ?? 0)
+                let receivedAt = landedAtMs > 0 ? Date(timeIntervalSince1970: landedAtMs / 1000.0) : Date()
+                return LandedFile(
+                    id: fid,
+                    name: fname,
+                    size: size,
+                    inboxName: inboxName,
+                    url: URL(fileURLWithPath: path),
+                    receivedAt: receivedAt,
+                    isExecutableLike: FileNameSanitizer.isExecutableLike(fname)
+                )
+            }
+        }
 
         NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
         if wasRegistered != isRegistered {
@@ -267,7 +287,12 @@ final class StolnkController {
         defer { sendProgressHandler = nil }
         var params: [String: Any] = ["target": target, "paths": paths]
         if let password { params["password"] = password }
-        _ = try await engine?.dispatchAsync("send_files", params: params)
+        let data = try await engine?.dispatchAsync("send_files", params: params) ?? [:]
+        if let results = data["results"] as? [[String: Any]],
+           let failed = results.first(where: { ($0["ok"] as? Bool) == false }) {
+            let msg = (failed["errorMessage"] as? String) ?? "Send failed"
+            throw NSError(domain: "StolnkEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
     }
 
     func incoming(in folder: URL) -> [IncomingTransfer] {
