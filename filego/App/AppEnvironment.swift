@@ -15,14 +15,11 @@ final class AppEnvironment {
     }
 
     init(services: ServiceContainer, keyValueStore: KeyValueStore) {
-        let store = InboxStore()
         self.services = services
         self.keyValueStore = keyValueStore
-        self.stolnk = StolnkController(store: store)
         self.drive = LocalDriveStore()
+        self.stolnk = StolnkController(receiveFolder: drive.url(for: LocalDriveStore.receivedID))
         self.membership = MembershipService(stolnk: stolnk)
-        // 唯一的 inbox 永远落在专属接收文件夹里，见 `StolnkController.bindReceiveFolder`。
-        stolnk.receiveFolder = drive.url(for: LocalDriveStore.receivedID)
 
         services.register(stolnk, as: StolnkController.self)
     }

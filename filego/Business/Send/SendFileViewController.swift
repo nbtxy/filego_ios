@@ -16,7 +16,6 @@ final class SendFileViewController: UIViewController {
     private static let recentTargetsKey = "send.recentTargets"
 
     private let environment: AppEnvironment
-    private let sender = InboxSender()
 
     private struct StagedItem: Equatable {
         let url: URL
@@ -589,58 +588,35 @@ final class SendFileViewController: UIViewController {
         sendTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let inbox = try await self.sender.resolve(
-                    origin: parsed.origin,
-                    label: parsed.label,
-                    authToken: self.environment.stolnk.currentDeviceToken
-                )
-                if inbox.paused {
-                    throw SendError.inboxPaused(inbox.displayName)
-                }
-                if inbox.password.required && password == nil {
-                    self.needsPassword = true
-                    throw SendError.passwordRequired
-                }
-
                 self.recordRecentTarget(parsed.label)
-
-                let lanConnection = await self.sender.tryOpenLan(for: inbox, origin: parsed.origin)
-                defer { lanConnection?.close() }
-
-                let zipClosure: @Sendable (URL) async throws -> URL = { folderURL in
-                    let tempURL = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("stolnk-\(UUID().uuidString)-\(folderURL.lastPathComponent).zip")
-                    return try await Task.detached(priority: .userInitiated) {
-                        try ArchiveService.compress(sources: [folderURL], to: tempURL)
-                        return tempURL
-                    }.value
+                var paths: [String] = []
+                for item in items {
+                    var isDir: ObjCBool = false
+                    if FileManager.default.fileExists(atPath: item.url.path, isDirectory: &isDir), isDir.boolValue {
+                        let tempURL = FileManager.default.temporaryDirectory
+                            .appendingPathComponent("stolnk-\(UUID().uuidString)-\(item.url.lastPathComponent).zip")
+                        try await Task.detached(priority: .userInitiated) {
+                            try ArchiveService.compress(sources: [item.url], to: tempURL)
+                        }.value
+                        paths.append(tempURL.path)
+                    } else {
+                        paths.append(item.url.path)
+                    }
                 }
 
-                for (idx, item) in items.enumerated() {
-                    try Task.checkCancellation()
-                    let fileTitle = items.count > 1
-                        ? "(\(idx + 1)/\(items.count)) \(item.name)"
-                        : item.name
-                    self.progressTitleLabel.text = fileTitle
-                    self.progressView.progress = 0
-
-                    _ = try await self.sender.sendFile(
-                        item.url,
-                        to: inbox,
-                        origin: parsed.origin,
-                        password: password,
-                        lanConnection: lanConnection,
-                        zipFolder: zipClosure
-                    ) { [weak self] progress in
-                        Task { @MainActor [weak self] in
-                            guard let self else { return }
-                            self.progressView.setProgress(Float(progress.fraction), animated: true)
-                            let transportText = progress.transport == .lan
-                                ? R.Strings.sendTransportLan.localizedString()
-                                : R.Strings.sendTransportCloud.localizedString()
-                            let speed = formatTransferSpeed(progress.bytesPerSecond)
-                            self.progressMetaLabel.text = "\(transportText) · \(speed) · \(Int(progress.fraction * 100))%"
-                        }
+                try await self.environment.stolnk.sendFiles(
+                    target: parsed.label,
+                    paths: paths,
+                    password: password
+                ) { [weak self] fraction, bytesPerSecond, transport in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.progressView.setProgress(Float(fraction), animated: true)
+                        let transportText = transport == .lan
+                            ? R.Strings.sendTransportLan.localizedString()
+                            : R.Strings.sendTransportCloud.localizedString()
+                        let speed = formatTransferSpeed(bytesPerSecond)
+                        self.progressMetaLabel.text = "\(transportText) · \(speed) · \(Int(fraction * 100))%"
                     }
                 }
 
