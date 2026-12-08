@@ -5,7 +5,6 @@ import UIKit
 @MainActor
 final class ClipboardViewController: UIViewController {
     private let environment: AppEnvironment
-    private let clientID = UUID().uuidString
 
     private let addressCard = UIView()
     private let addressLabel = UILabel()
@@ -25,18 +24,13 @@ final class ClipboardViewController: UIViewController {
 
     private let clearButton = PaperButton.secondary()
 
-    private var webSocketTask: URLSessionWebSocketTask?
-    private var urlSession: URLSession?
-    private var keepaliveTimer: Timer?
-    private var reconnectTask: Task<Void, Never>?
     private var debounceTask: Task<Void, Never>?
-    private var reconnectAttempt = 0
-    private var currentVersion = 0
     private var isApplyingRemote = false
     private var isActive = false
     private var foregroundObserver: (any NSObjectProtocol)?
     private var stateObserver: (any NSObjectProtocol)?
     private var accountObserver: (any NSObjectProtocol)?
+    private var clipObserver: (any NSObjectProtocol)?
 
     init(environment: AppEnvironment) {
         self.environment = environment
@@ -49,6 +43,7 @@ final class ClipboardViewController: UIViewController {
         if let foregroundObserver { NotificationCenter.default.removeObserver(foregroundObserver) }
         if let stateObserver { NotificationCenter.default.removeObserver(stateObserver) }
         if let accountObserver { NotificationCenter.default.removeObserver(accountObserver) }
+        if let clipObserver { NotificationCenter.default.removeObserver(clipObserver) }
     }
 
     override func viewDidLoad() {
@@ -67,14 +62,16 @@ final class ClipboardViewController: UIViewController {
         super.viewWillAppear(animated)
         isActive = true
         updateAddress()
-        connectSocket()
+        applyClipState(syncSystemClipboard: false)
+        environment.stolnk.reconnectClipIfNeeded()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         if isMovingFromParent || isBeingDismissed {
             isActive = false
-            disconnectSocket()
+            debounceTask?.cancel()
+            debounceTask = nil
         }
     }
 
@@ -315,7 +312,7 @@ final class ClipboardViewController: UIViewController {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.isActive else { return }
-                self.reconnectNow()
+                self.environment.stolnk.reconnectClipIfNeeded()
             }
         }
         stateObserver = NotificationCenter.default.addObserver(
@@ -334,8 +331,17 @@ final class ClipboardViewController: UIViewController {
                 guard let self else { return }
                 self.updateAddress()
                 if self.isActive {
-                    self.reconnectNow()
+                    self.environment.stolnk.reconnectClipIfNeeded()
                 }
+            }
+        }
+        clipObserver = NotificationCenter.default.addObserver(
+            forName: .stolnkClipDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyClipState(syncSystemClipboard: true)
             }
         }
     }
@@ -383,113 +389,33 @@ final class ClipboardViewController: UIViewController {
         sendClipUpdate("")
     }
 
-    // MARK: - WebSocket 实时同步
+    // MARK: - C++ Engine 实时同步
 
-    private func connectSocket() {
-        reconnectTask?.cancel()
-        reconnectTask = nil
-        disconnectSocket(keepActive: true)
-        updateStatus(connected: false, reconnecting: reconnectAttempt > 0)
-
-        Task { [weak self] in
-            guard let self, self.isActive else { return }
-            guard let url = await self.environment.stolnk.clipWebSocketURL() else {
-                self.scheduleReconnect()
-                return
-            }
-            guard self.isActive else { return }
-            let config = URLSessionConfiguration.default
-            config.timeoutIntervalForRequest = 60
-            let session = URLSession(configuration: config)
-            let task = session.webSocketTask(with: url)
-            self.urlSession = session
-            self.webSocketTask = task
-            task.resume()
-            self.startKeepalive()
-            self.receiveNext(on: task)
+    private func applyClipState(syncSystemClipboard: Bool) {
+        let stolnk = environment.stolnk
+        switch stolnk.clipConnectionState {
+        case "connected":
+            updateStatus(connected: true, reconnecting: false)
+        case "reconnecting":
+            updateStatus(connected: false, reconnecting: true)
+        default:
+            updateStatus(connected: false, reconnecting: false)
         }
-    }
 
-    private func reconnectNow() {
-        reconnectAttempt = 0
-        currentVersion = 0
-        connectSocket()
-    }
-
-    private func disconnectSocket(keepActive: Bool = false) {
-        if !keepActive {
-            reconnectTask?.cancel()
-            reconnectTask = nil
-            debounceTask?.cancel()
-            debounceTask = nil
+        if let err = stolnk.clipError, !err.isEmpty {
+            let msg = (err == "too_large") ? R.Strings.clipTooLarge.localizedString() : err
+            PaperToast.show(msg, in: view, isError: true)
         }
-        keepaliveTimer?.invalidate()
-        keepaliveTimer = nil
-        webSocketTask?.cancel(with: .goingAway, reason: nil)
-        webSocketTask = nil
-        urlSession?.invalidateAndCancel()
-        urlSession = nil
-    }
 
-    private func startKeepalive() {
-        keepaliveTimer?.invalidate()
-        keepaliveTimer = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, let task = self.webSocketTask else { return }
-                task.send(.string("ping")) { [weak self] error in
-                    guard error != nil else { return }
-                    Task { @MainActor [weak self] in self?.scheduleReconnect() }
-                }
+        let incoming = stolnk.clipText
+        if textView.text != incoming {
+            isApplyingRemote = true
+            textView.text = incoming
+            isApplyingRemote = false
+            updateControls()
+            if syncSystemClipboard {
+                syncToSystemClipboard(incoming)
             }
-        }
-    }
-
-    private func receiveNext(on task: URLSessionWebSocketTask) {
-        task.receive { [weak self] result in
-            Task { @MainActor [weak self] in
-                guard let self, self.webSocketTask === task else { return }
-                switch result {
-                case .success(let message):
-                    self.reconnectAttempt = 0
-                    self.updateStatus(connected: true, reconnecting: false)
-                    if case .string(let text) = message {
-                        self.handleIncoming(text)
-                    }
-                    self.receiveNext(on: task)
-                case .failure:
-                    self.scheduleReconnect()
-                }
-            }
-        }
-    }
-
-    private func handleIncoming(_ raw: String) {
-        guard raw != "pong",
-              let data = raw.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let type = json["type"] as? String else { return }
-
-        if type == "clip.state", let text = json["text"] as? String {
-            let version = (json["version"] as? NSNumber)?.intValue ?? 0
-            let senderClient = json["client"] as? String
-            if senderClient == clientID {
-                currentVersion = max(currentVersion, version)
-                return
-            }
-            if version >= currentVersion {
-                currentVersion = version
-                if textView.text != text {
-                    isApplyingRemote = true
-                    textView.text = text
-                    isApplyingRemote = false
-                    updateControls()
-                    syncToSystemClipboard(text)
-                }
-            }
-        } else if type == "clip.ack", let version = (json["version"] as? NSNumber)?.intValue {
-            currentVersion = max(currentVersion, version)
-        } else if type == "clip.error", (json["error"] as? String) == "too_large" {
-            PaperToast.show(R.Strings.clipTooLarge.localizedString(), in: view, isError: true)
         }
     }
 
@@ -504,32 +430,7 @@ final class ClipboardViewController: UIViewController {
     }
 
     private func sendClipUpdate(_ text: String) {
-        let payload: [String: Any] = [
-            "type": "clip.update",
-            "text": text,
-            "client": clientID
-        ]
-        guard let data = try? JSONSerialization.data(withJSONObject: payload),
-              let raw = String(data: data, encoding: .utf8),
-              let task = webSocketTask else { return }
-        task.send(.string(raw)) { [weak self] error in
-            guard error != nil else { return }
-            Task { @MainActor [weak self] in self?.scheduleReconnect() }
-        }
-    }
-
-    private func scheduleReconnect() {
-        guard isActive else { return }
-        disconnectSocket(keepActive: true)
-        updateStatus(connected: false, reconnecting: true)
-        let delay = min(pow(2.0, Double(reconnectAttempt)), 15.0)
-        reconnectAttempt = min(reconnectAttempt + 1, 6)
-        reconnectTask?.cancel()
-        reconnectTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            self?.connectSocket()
-        }
+        environment.stolnk.updateLocalClip(text)
     }
 }
 

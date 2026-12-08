@@ -19,6 +19,7 @@ extension Notification.Name {
     static let stolnkIncomingDidChange = Notification.Name("stolnk.incoming-did-change")
     static let stolnkAddressDidExpire = Notification.Name("stolnk.address-did-expire")
     static let stolnkAccountDidChange = Notification.Name("stolnk.account-did-change")
+    static let stolnkClipDidChange = Notification.Name("stolnk.clip-did-change")
 }
 
 struct IncomingTransfer: Equatable, Sendable {
@@ -67,6 +68,9 @@ final class StolnkController {
     private(set) var shares: [ShareSummary] = []
     private(set) var shareUpload: ShareUpload?
     private(set) var incoming: [String: IncomingTransfer] = [:]
+    private(set) var clipText = ""
+    private(set) var clipConnectionState = "disconnected"
+    private(set) var clipError: String?
 
     var receiveFolder: URL?
     var inbox: InboxSummary? { inboxes.first }
@@ -122,6 +126,11 @@ final class StolnkController {
         if let snap = engine?.snapshotJSON() {
             applySnapshotJSON(snap)
         }
+        if let clipRaw = engine?.clipJSON(),
+           let clipData = clipRaw.data(using: .utf8),
+           let clipObj = try? JSONSerialization.jsonObject(with: clipData) as? [String: Any] {
+            applyClipJSON(clipObj)
+        }
 
         NotificationCenter.default.addObserver(
             forName: UIApplication.willEnterForegroundNotification,
@@ -147,7 +156,33 @@ final class StolnkController {
         engine?.start()
     }
 
-    func clipWebSocketURL() async -> URL? { nil }
+    func updateLocalClip(_ text: String) {
+        clipText = text
+        engine?.dispatch(command: ["type": "update_local_clip", "text": text])
+    }
+
+    func reconnectClipIfNeeded() {
+        if clipConnectionState == "disconnected" || clipConnectionState == "reconnecting" {
+            engine?.notifyNetworkChanged()
+        }
+    }
+
+    private func applyClipJSON(_ obj: [String: Any]) {
+        clipConnectionState = (obj["connectionState"] as? String)
+            ?? (obj["state"] as? String)
+            ?? "disconnected"
+        if let err = obj["errorMessage"] as? String, !err.isEmpty {
+            clipError = err
+        } else if let err = obj["error"] as? String, !err.isEmpty {
+            clipError = err
+        } else {
+            clipError = nil
+        }
+        if let t = obj["text"] as? String {
+            clipText = t
+        }
+        NotificationCenter.default.post(name: .stolnkClipDidChange, object: self)
+    }
 
     private func handleEngineEvent(_ raw: String) {
         guard let data = raw.data(using: .utf8),
@@ -160,6 +195,10 @@ final class StolnkController {
                let d = try? JSONSerialization.data(withJSONObject: snapObj),
                let s = String(data: d, encoding: .utf8) {
                 applySnapshotJSON(s)
+            }
+        case "clip.changed":
+            if let clipObj = obj["clip"] as? [String: Any] {
+                applyClipJSON(clipObj)
             }
         case "send.progress":
             let frac = (obj["progress"] as? Double) ?? 0
