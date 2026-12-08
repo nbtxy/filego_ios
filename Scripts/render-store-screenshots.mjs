@@ -205,6 +205,7 @@ const SLIDES = [
   {
     id: "06",
     theme: "paper",
+    patchPlan: true,
     raw: {
       iphone: { zh: "06-plan.png", en: "en-plan.png" },
       duo: { zh: "duo-land-zh-plan.png", en: "duo-land-en-plan.png" },
@@ -321,6 +322,21 @@ function buildIphoneHtml(slide, locale, screenDataUrl) {
       <div style="position:absolute;right:8.5%;top:64.0%;background:#FFFFFF;padding:4px 10px;font-family:-apple-system,'SF Pro Text',sans-serif;font-size:31px;color:#6F7671;">20 GB</div>
       `
       : "";
+
+  const planPatchIphone = slide.patchPlan
+    ? locale === "en-US"
+      ? `
+      <div style="position:absolute;left:9.0%;top:74.0%;width:45%;height:3.0%;background:#FCFBF8;display:flex;align-items:center;font-family:-apple-system,'SF Pro Text',sans-serif;font-size:32px;color:#111D18;font-weight:450;">US$4.99 / year</div>
+      <div style="position:absolute;left:28%;right:28%;top:83.2%;height:3.2%;background:#17271E;display:flex;align-items:center;justify-content:center;font-family:-apple-system,'SF Pro Text',sans-serif;font-size:30px;color:#FFFFFF;font-weight:600;">US$4.99 / year</div>
+      <div style="position:absolute;left:9.0%;top:93.5%;width:45%;height:3.0%;background:#FCFBF8;display:flex;align-items:center;font-family:-apple-system,'SF Pro Text',sans-serif;font-size:32px;color:#111D18;font-weight:450;">US$14.99 once</div>
+      `
+      : `
+      <div style="position:absolute;left:8.8%;top:68.6%;width:45%;height:3.1%;background:#FCFBF8;display:flex;align-items:center;font-family:'PingFang SC',-apple-system,sans-serif;font-size:33px;color:#111D18;font-weight:450;">US$4.99 / 年</div>
+      <div style="position:absolute;left:28%;right:28%;top:76.1%;height:3.2%;background:#17271E;display:flex;align-items:center;justify-content:center;font-family:'PingFang SC',-apple-system,sans-serif;font-size:30px;color:#FFFFFF;font-weight:600;">US$4.99 / 年</div>
+      <div style="position:absolute;left:8.8%;top:88.0%;width:52%;height:3.1%;background:#FCFBF8;display:flex;align-items:center;font-family:'PingFang SC',-apple-system,sans-serif;font-size:33px;color:#111D18;font-weight:450;">${locale === "zh-Hant" ? "US$14.99 一次買斷" : "US$14.99 一次买断"}</div>
+      <div style="position:absolute;left:22%;right:22%;top:95.2%;height:3.2%;background:#17271E;display:flex;align-items:center;justify-content:center;font-family:'PingFang SC',-apple-system,sans-serif;font-size:30px;color:#FFFFFF;font-weight:600;">${locale === "zh-Hant" ? "終身買斷 · US$14.99" : "终身买断 · US$14.99"}</div>
+      `
+    : "";
 
   const badgeIconColor = dark ? "#0D1F19" : "#C7E36B";
   const badgeIconBg = dark ? "#C7E36B" : "#10221C";
@@ -497,6 +513,7 @@ function buildIphoneHtml(slide, locale, screenDataUrl) {
         <div class="phone-screen">
           <img src="${screenDataUrl}" alt="" />
           ${enInboxPatch}
+          ${planPatchIphone}
         </div>
       </div>
     </div>
@@ -673,6 +690,7 @@ function buildDuoHtml(slide, locale, screenDataUrl) {
       inset 0 0 0 6px rgba(0, 0, 0, 0.65);
   }
   .duo-screen {
+    position: relative;
     width: 100%;
     border-radius: 44px;
     overflow: hidden;
@@ -703,6 +721,11 @@ function buildDuoHtml(slide, locale, screenDataUrl) {
       <div class="duo-frame">
         <div class="duo-screen">
           <img src="${screenDataUrl}" alt="" />
+          ${
+            slide.patchPlan
+              ? `<div style="position:absolute;left:3.8%;top:91.4%;width:32%;height:4.4%;background:#FCFBF8;display:flex;align-items:center;font-family:${fontFamily};font-size:34px;color:#111D18;font-weight:450;">${locale === "en-US" ? "US$4.99 / year" : "US$4.99 / 年"}</div>`
+              : ""
+          }
         </div>
       </div>
     </div>
