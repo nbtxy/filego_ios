@@ -104,6 +104,15 @@ final class StolnkController {
 
     private var engine: StolnkEngineClient?
     private var sendProgressHandler: (@Sendable (Double, Double, TransferTransport) -> Void)?
+    private var pendingPushToken: String?
+
+    private static var apnsEnvironment: String {
+        #if DEBUG
+        return "sandbox"
+        #else
+        return "production"
+        #endif
+    }
 
     init(receiveFolder: URL?) {
         self.receiveFolder = receiveFolder
@@ -139,6 +148,7 @@ final class StolnkController {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.engine?.setForeground(true)
+                self?.clearPushBadge()
             }
         }
         NotificationCenter.default.addObserver(
@@ -154,6 +164,11 @@ final class StolnkController {
 
     func start() async {
         engine?.start()
+        if isRegistered {
+            requestPushPermissionIfNeeded()
+            await uploadPendingPushToken()
+            clearPushBadge()
+        }
     }
 
     func updateLocalClip(_ text: String) {
@@ -288,6 +303,12 @@ final class StolnkController {
         NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
         if wasRegistered != isRegistered {
             NotificationCenter.default.post(name: .stolnkRegistrationDidChange, object: self)
+            if isRegistered {
+                requestPushPermissionIfNeeded()
+                Task { @MainActor [weak self] in
+                    await self?.uploadPendingPushToken()
+                }
+            }
         }
         if hadAccount != isLoggedIn {
             NotificationCenter.default.post(name: .stolnkAccountDidChange, object: self)
@@ -299,6 +320,8 @@ final class StolnkController {
     func register(name chosen: String) async -> Bool {
         do {
             _ = try await engine?.dispatchAsync("register_device", params: ["name": NameRules.normalise(chosen)])
+            requestPushPermissionIfNeeded()
+            await uploadPendingPushToken()
             return true
         } catch {
             lastError = error.localizedDescription
@@ -346,11 +369,35 @@ final class StolnkController {
     }
 
     func requestPushPermissionIfNeeded() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        Task { @MainActor in
+            let center = UNUserNotificationCenter.current()
+            let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+            guard granted else { return }
+            UIApplication.shared.registerForRemoteNotifications()
+        }
     }
 
     func updatePushToken(_ token: String) async {
-        _ = try? await engine?.dispatchAsync("register_push_token", params: ["token": token])
+        pendingPushToken = token
+        await uploadPendingPushToken()
+    }
+
+    private func uploadPendingPushToken() async {
+        guard isRegistered, let token = pendingPushToken else { return }
+        do {
+            _ = try await engine?.dispatchAsync(
+                "register_push_token",
+                params: ["token": token, "environment": Self.apnsEnvironment]
+            )
+        } catch {
+            AppLogger.warning("上报 APNs token 失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func clearPushBadge() {
+        Task {
+            try? await UNUserNotificationCenter.current().setBadgeCount(0)
+        }
     }
 
     func poll() async { _ = try? await engine?.dispatchAsync("poll_now") }
