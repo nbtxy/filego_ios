@@ -21,7 +21,7 @@ ENGLISH
 
 8. No ads, ATT prompt, analytics SDK, or third-party tracking. Backend: https://stolnk.com on Cloudflare.
 
-9. Encryption: only standard cryptographic algorithms (TLS/HTTPS, P-256 ECDH, AES-GCM, HKDF, SHA-256 via OpenSSL 3); standard export exemption applies.
+9. Encryption: standard algorithms only (TLS/HTTPS, P-256, AES-GCM, HKDF, SHA-256); export exemption applies.
 
 中文
 
