@@ -114,7 +114,7 @@ final class StolnkController {
             baseHost: sendBaseHost,
             platform: "ios"
         ) { [weak self] raw in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.handleEngineEvent(raw)
             }
         }
@@ -128,7 +128,7 @@ final class StolnkController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.engine?.setForeground(true)
             }
         }
@@ -137,7 +137,7 @@ final class StolnkController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.engine?.setForeground(false)
             }
         }
