@@ -1,5 +1,6 @@
 import StolnkCore
 import UIKit
+import UserNotifications
 
 /// UIKit 根协调器。注册态切换、主导航栈和全局弹窗统一放在这里管理。
 ///
@@ -71,9 +72,35 @@ final class RootViewController: UIViewController {
 
     @objc private func handleLandedFiles(_ notification: Notification) {
         guard let files = notification.userInfo?["files"] as? [LandedFile], !files.isEmpty else { return }
-        guard UIApplication.shared.applicationState == .active else { return }
         guard environment.stolnk.isRegistered else { return }
+        if UIApplication.shared.applicationState != .active {
+            postLocalReceivedNotification(for: files)
+            return
+        }
+        if let drawer = current as? DrawerContainerViewController, drawer.isViewingReceivedFolder {
+            return
+        }
         presentReceivedDialog(for: files)
+    }
+
+    private func postLocalReceivedNotification(for files: [LandedFile]) {
+        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        let content = UNMutableNotificationContent()
+        if files.count == 1, let first = files.first {
+            content.title = isZh ? "收到新文件" : "File Received"
+            content.body = first.name
+        } else {
+            content.title = isZh ? "收到 \(files.count) 个新文件" : "Received \(files.count) Files"
+            let firstName = files.first?.name ?? ""
+            content.body = isZh ? "\(firstName) 等 \(files.count) 个文件已保存到收件箱" : "\(firstName) and \(files.count - 1) more saved to Inbox"
+        }
+        content.sound = .default
+        let request = UNNotificationRequest(
+            identifier: "stolnk.landed.\(UUID().uuidString)",
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request)
     }
 
     func openReceivedFolder(animated: Bool = true) {

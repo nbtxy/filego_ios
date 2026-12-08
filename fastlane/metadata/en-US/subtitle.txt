@@ -1,1 +1,1 @@
-Receive files, view AI output
+Encrypted Inbox & AI Viewer

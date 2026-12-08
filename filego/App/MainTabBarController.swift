@@ -95,6 +95,12 @@ final class MainNavigationController: UINavigationController {
         return drive.importExternalFile(at: url)
     }
 
+    var isViewingReceivedFolder: Bool {
+        guard presentedViewController == nil,
+              let top = topViewController as? DriveListViewController else { return false }
+        return top.folderId == LocalDriveStore.receivedID
+    }
+
     func openReceivedFolder(animated: Bool = true) {
         loadViewIfNeeded()
         guard let router = retainedRouter else { return }

@@ -21,7 +21,7 @@ ENGLISH
 
 8. No ads, ATT prompt, analytics SDK, or third-party tracking. Backend: https://stolnk.com on Cloudflare.
 
-9. Encryption: only Apple CryptoKit standard algorithms (P-256, AES-GCM, HKDF, SHA-256); export exemption.
+9. Encryption: only standard cryptographic algorithms (TLS/HTTPS, P-256 ECDH, AES-GCM, HKDF, SHA-256 via OpenSSL 3); standard export exemption applies.
 
 中文
 
@@ -32,4 +32,4 @@ ENGLISH
 5. 删除设备：「我的 → 删除设备」立即释放子域名并删除本机服务端数据。
 6. HTML/Markdown 为本地预览，自动加载远程图片，外链跳转先询问。
 7. 本地功能：长按多选、ZIP/TAR/GZ 压缩解压、带密码的本地隐藏目录（搜索输入密码查看）、批量保存到相册（仅添加权限）、共享剪贴板。
-8. 无广告/ATT/统计 SDK；仅用 CryptoKit 标准加密（P-256/AES-GCM/HKDF/SHA-256）。
+8. 无广告/ATT/统计 SDK；仅用标准加密算法（TLS、P-256/AES-GCM/HKDF/SHA-256）。
