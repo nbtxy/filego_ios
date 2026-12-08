@@ -47,6 +47,8 @@ struct IncomingTransfer: Equatable, Sendable {
 /// Replaces the legacy 1,320-line Swift protocol/network/WebRTC controller.
 @MainActor
 final class StolnkController {
+    static let productionOrigin = URL(string: "https://stolnk.com")!
+    static let localOrigin = URL(string: "http://127.0.0.1:8787")!
     struct ShareUpload: Equatable {
         let shareID: String
         let filename: String
@@ -355,13 +357,14 @@ final class StolnkController {
         maxDownloads: Int?,
         password: String?,
         code: String?
-    ) async throws -> String {
+    ) async throws -> ShareHandle {
         var params: [String: Any] = ["path": file.path, "ttl_hours": ttlHours]
         if let maxDownloads { params["max_downloads"] = maxDownloads }
         if let password { params["password"] = password }
         if let code { params["code"] = code }
         let d = try await engine?.dispatchAsync("create_share", params: params) ?? [:]
-        return (d["url"] as? String) ?? ""
+        let raw = try JSONSerialization.data(withJSONObject: d)
+        return try JSONDecoder().decode(ShareHandle.self, from: raw)
     }
 
     func restoreShare(_ share: ShareSummary, from file: URL) async throws {
