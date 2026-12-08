@@ -1,3 +1,4 @@
+import StolnkCore
 import UIKit
 
 /// UIKit 根协调器。注册态切换、主导航栈和全局弹窗统一放在这里管理。
@@ -12,6 +13,8 @@ final class RootViewController: UIViewController {
     private let environment: AppEnvironment
     private var current: UIViewController?
     private var pendingIncomingURL: URL?
+    private var pendingOpenReceived = false
+    private weak var activeReceivedAlert: UIAlertController?
 
     init(environment: AppEnvironment) {
         self.environment = environment
@@ -38,6 +41,7 @@ final class RootViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = AppColor.background
         observeRegistrationChanges()
+        observeLandedFiles()
         showCurrentRegistrationState(animated: false)
     }
 
@@ -50,9 +54,80 @@ final class RootViewController: UIViewController {
         )
     }
 
+    private func observeLandedFiles() {
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleLandedFiles(_:)),
+            name: .stolnkDidLandFiles,
+            object: nil
+        )
+    }
+
     @objc private func registrationDidChange() {
         showCurrentRegistrationState(animated: true)
         processPendingIncomingFileIfPossible()
+        processPendingOpenReceivedIfPossible()
+    }
+
+    @objc private func handleLandedFiles(_ notification: Notification) {
+        guard let files = notification.userInfo?["files"] as? [LandedFile], !files.isEmpty else { return }
+        guard UIApplication.shared.applicationState == .active else { return }
+        guard environment.stolnk.isRegistered else { return }
+        presentReceivedDialog(for: files)
+    }
+
+    func openReceivedFolder(animated: Bool = true) {
+        pendingOpenReceived = true
+        processPendingOpenReceivedIfPossible(animated: animated)
+    }
+
+    private func processPendingOpenReceivedIfPossible(animated: Bool = true) {
+        guard pendingOpenReceived,
+              environment.stolnk.isRegistered,
+              let drawer = current as? DrawerContainerViewController else { return }
+        pendingOpenReceived = false
+        drawer.openReceivedFolder(animated: animated)
+    }
+
+    private func presentReceivedDialog(for files: [LandedFile]) {
+        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        let title: String
+        let message: String
+        if files.count == 1, let first = files.first {
+            title = isZh ? "收到新文件" : "File Received"
+            message = first.name
+        } else {
+            title = isZh ? "收到 \(files.count) 个新文件" : "Received \(files.count) Files"
+            let firstName = files.first?.name ?? ""
+            message = isZh ? "\(firstName) 等 \(files.count) 个文件已保存到收件箱" : "\(firstName) and \(files.count - 1) more saved to Inbox"
+        }
+
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: isZh ? "稍后" : "Later", style: .cancel))
+        alert.addAction(UIAlertAction(title: isZh ? "查看收件箱" : "Open Inbox", style: .default) { [weak self] _ in
+            self?.openReceivedFolder(animated: true)
+        })
+
+        let presentNow = { [weak self] in
+            guard let self else { return }
+            let presenter = self.topmostPresenter()
+            self.activeReceivedAlert = alert
+            presenter.present(alert, animated: true)
+        }
+
+        if let existing = activeReceivedAlert, existing.presentingViewController != nil {
+            existing.dismiss(animated: false, completion: presentNow)
+        } else {
+            presentNow()
+        }
+    }
+
+    private func topmostPresenter() -> UIViewController {
+        var top: UIViewController = self
+        while let presented = top.presentedViewController, !presented.isBeingDismissed {
+            top = presented
+        }
+        return top
     }
 
     private func showCurrentRegistrationState(animated: Bool) {
@@ -108,6 +183,7 @@ final class RootViewController: UIViewController {
         if next is DrawerContainerViewController {
             DispatchQueue.main.async { [weak self] in
                 self?.processPendingIncomingFileIfPossible()
+                self?.processPendingOpenReceivedIfPossible(animated: false)
             }
         }
 

@@ -130,6 +130,11 @@ final class DrawerContainerViewController: UIViewController, UIGestureRecognizer
         return mainNavigationController.importExternalFile(at: url)
     }
 
+    func openReceivedFolder(animated: Bool = true) {
+        setOpen(false, animated: false)
+        mainNavigationController.openReceivedFolder(animated: animated)
+    }
+
     func setOpen(_ open: Bool, animated: Bool) {
         let changed = open != isOpen
         isOpen = open

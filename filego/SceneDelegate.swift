@@ -51,6 +51,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 rootViewController.handleIncomingFile(url)
             }
         }
+
+        let appDelegate = UIApplication.shared.delegate as? AppDelegate
+        if connectionOptions.notificationResponse != nil || appDelegate?.pendingOpenReceivedFromNotification == true {
+            appDelegate?.pendingOpenReceivedFromNotification = false
+            DispatchQueue.main.async {
+                rootViewController.openReceivedFolder(animated: false)
+            }
+        }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

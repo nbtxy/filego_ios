@@ -5,6 +5,7 @@ import UserNotifications
 final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
 
     private(set) var environment: AppEnvironment!
+    @MainActor var pendingOpenReceivedFromNotification = false
 
     func application(
         _ application: UIApplication,
@@ -81,6 +82,15 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     ) async {
         try? await UNUserNotificationCenter.current().setBadgeCount(0)
         Task { @MainActor in
+            if let root = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .flatMap(\.windows)
+                .first(where: { $0.rootViewController is RootViewController })?
+                .rootViewController as? RootViewController {
+                root.openReceivedFolder(animated: true)
+            } else {
+                self.pendingOpenReceivedFromNotification = true
+            }
             await self.environment?.stolnk.poll()
         }
     }

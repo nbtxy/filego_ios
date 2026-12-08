@@ -95,4 +95,30 @@ final class MainNavigationController: UINavigationController {
         return drive.importExternalFile(at: url)
     }
 
+    func openReceivedFolder(animated: Bool = true) {
+        loadViewIfNeeded()
+        guard let router = retainedRouter else { return }
+        if presentedViewController != nil {
+            dismiss(animated: false)
+        }
+        if let top = topViewController as? DriveListViewController,
+           top.folderId == LocalDriveStore.receivedID {
+            return
+        }
+        if let existing = viewControllers.first(where: {
+            ($0 as? DriveListViewController)?.folderId == LocalDriveStore.receivedID
+        }) {
+            popToViewController(existing, animated: animated)
+            return
+        }
+        popToRootViewController(animated: false)
+        router.push(DriveListViewController(
+            environment: environment,
+            router: router,
+            folderId: LocalDriveStore.receivedID,
+            folderName: R.Strings.driveReceivedTitle.localizedString(),
+            rootId: LocalDriveStore.rootID
+        ), animated: animated)
+    }
+
 }
