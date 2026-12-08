@@ -36,6 +36,9 @@ struct IncomingTransfer: Equatable, Sendable {
             return min(1, Double(downloadedBytes ?? 0) / Double(max(size, 1)))
         }
         if let downloadedBytes {
+            if uploadFraction <= 0 {
+                return min(1, Double(downloadedBytes) / Double(max(size, 1)))
+            }
             return 0.5 + 0.5 * min(1, Double(downloadedBytes) / Double(max(size, 1)))
         }
         return 0.5 * min(1, uploadFraction)
@@ -105,6 +108,8 @@ final class StolnkController {
     private var engine: StolnkEngineClient?
     private var sendProgressHandler: (@Sendable (Double, Double, TransferTransport) -> Void)?
     private var pendingPushToken: String?
+    private var resolvedReceiveFolder: URL
+    private var lastIncomingBroadcastAt: CFTimeInterval = 0
 
     private static var apnsEnvironment: String {
         #if DEBUG
@@ -120,6 +125,7 @@ final class StolnkController {
             ?? FileManager.default.temporaryDirectory
         let dataDir = appSupport.appendingPathComponent("Stolnk", isDirectory: true)
         let recv = receiveFolder ?? dataDir.appendingPathComponent("received", isDirectory: true)
+        self.resolvedReceiveFolder = recv
 
         self.engine = StolnkEngineClient(
             dataDir: dataDir,
@@ -220,9 +226,50 @@ final class StolnkController {
             let bps = (obj["bytesPerSecond"] as? Double) ?? 0
             let tr = (obj["transport"] as? String) == "lan" ? TransferTransport.lan : .relay
             sendProgressHandler?(frac, bps, tr)
+        case "receive.started":
+            if let fid = obj["fileId"] as? String {
+                let fname = (obj["name"] as? String) ?? fid
+                let fsize = (obj["size"] as? Int) ?? (obj["size"] as? NSNumber)?.intValue ?? 0
+                let folder = receiveFolder ?? resolvedReceiveFolder
+                incoming[fid] = IncomingTransfer(
+                    fileID: fid,
+                    name: fname,
+                    size: fsize,
+                    folder: folder,
+                    uploadFraction: 0,
+                    downloadedBytes: 0,
+                    isDirect: false
+                )
+                status = .receiving(progress: 0)
+                lastIncomingBroadcastAt = CACurrentMediaTime()
+                NotificationCenter.default.post(name: .stolnkIncomingDidChange, object: self)
+                NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
+            }
         case "receive.progress":
-            if let p = obj["progress"] as? Double {
-                status = .receiving(progress: p)
+            let p = (obj["progress"] as? Double) ?? 0
+            status = .receiving(progress: p)
+            if let fid = obj["fileId"] as? String {
+                let written = (obj["written"] as? Int) ?? (obj["written"] as? NSNumber)?.intValue ?? 0
+                let total = (obj["total"] as? Int) ?? (obj["total"] as? NSNumber)?.intValue ?? 0
+                if var item = incoming[fid] {
+                    item.downloadedBytes = written
+                    incoming[fid] = item
+                } else {
+                    incoming[fid] = IncomingTransfer(
+                        fileID: fid,
+                        name: fid,
+                        size: total,
+                        folder: receiveFolder ?? resolvedReceiveFolder,
+                        uploadFraction: 0,
+                        downloadedBytes: written,
+                        isDirect: false
+                    )
+                }
+            }
+            let now = CACurrentMediaTime()
+            if now - lastIncomingBroadcastAt >= 0.065 || p >= 1.0 {
+                lastIncomingBroadcastAt = now
+                NotificationCenter.default.post(name: .stolnkIncomingDidChange, object: self)
                 NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
             }
         case "receive.landed":
@@ -230,6 +277,8 @@ final class StolnkController {
                let fid = f["fileId"] as? String,
                let fname = f["name"] as? String,
                let path = f["path"] as? String {
+                incoming.removeValue(forKey: fid)
+                if incoming.isEmpty { status = .ready }
                 let landed = LandedFile(
                     id: fid,
                     name: fname,
@@ -240,8 +289,20 @@ final class StolnkController {
                     isExecutableLike: FileNameSanitizer.isExecutableLike(fname)
                 )
                 recent.insert(landed, at: 0)
+                NotificationCenter.default.post(name: .stolnkIncomingDidChange, object: self)
                 NotificationCenter.default.post(name: .stolnkDidLandFiles, object: self, userInfo: ["files": [landed]])
+                NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
             }
+        case "receive.failed":
+            if let fid = obj["fileId"] as? String {
+                incoming.removeValue(forKey: fid)
+            }
+            if incoming.isEmpty { status = .ready }
+            if let err = obj["error"] as? String, !err.isEmpty {
+                lastError = err
+            }
+            NotificationCenter.default.post(name: .stolnkIncomingDidChange, object: self)
+            NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
         default:
             break
         }
@@ -360,11 +421,17 @@ final class StolnkController {
     }
 
     func incoming(in folder: URL) -> [IncomingTransfer] {
-        incoming.values.filter { $0.folder == folder }
+        let target = folder.standardizedFileURL.resolvingSymlinksInPath()
+        return incoming.values.filter {
+            $0.folder.standardizedFileURL.resolvingSymlinksInPath() == target
+        }
     }
 
     func refreshIncoming() async { await poll() }
     func cancelIncoming(_ fileID: String) async {
+        incoming.removeValue(forKey: fileID)
+        if incoming.isEmpty { status = .ready }
+        NotificationCenter.default.post(name: .stolnkIncomingDidChange, object: self)
         engine?.dispatch(command: ["type": "cancel_job", "job_id": fileID])
     }
 
