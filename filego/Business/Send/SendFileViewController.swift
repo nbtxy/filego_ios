@@ -31,6 +31,7 @@ final class SendFileViewController: UIViewController {
     private var recentTargets: [String] = []
     private var isSending = false
     private var sendTask: Task<Void, Never>?
+    private var stateObserver: NSObjectProtocol?
 
     private let scrollView = UIScrollView()
     private let stack = UIStackView()
@@ -66,6 +67,12 @@ final class SendFileViewController: UIViewController {
     // Action button
     private let sendButton = PaperButton.primary(title: R.Strings.sendAction.localizedString())
 
+    // Recent sent history
+    private let recentSentCard = UIStackView()
+    private let recentSentHeaderLabel = UILabel()
+    private let clearRecentSentButton = UIButton(type: .system)
+    private let recentSentListStack = UIStackView()
+
     init(environment: AppEnvironment, files: [URL] = []) {
         self.environment = environment
         self.stagedItems = files.map { StagedItem(url: $0, securityScoped: false) }
@@ -76,6 +83,9 @@ final class SendFileViewController: UIViewController {
 
     deinit {
         sendTask?.cancel()
+        if let stateObserver {
+            NotificationCenter.default.removeObserver(stateObserver)
+        }
     }
 
     static func present(
@@ -100,6 +110,16 @@ final class SendFileViewController: UIViewController {
         configureView()
         prefillInitialTarget()
         render()
+
+        stateObserver = NotificationCenter.default.addObserver(
+            forName: .stolnkStateDidChange,
+            object: environment.stolnk,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.renderRecentSent()
+            }
+        }
 
         if environment.stolnk.isLoggedIn {
             Task {
@@ -155,6 +175,8 @@ final class SendFileViewController: UIViewController {
         sendButton.heightAnchor.constraint(equalToConstant: 50).isActive = true
         sendButton.addAction(UIAction { [weak self] _ in self?.startSending() }, for: .touchUpInside)
         stack.addArrangedSubview(sendButton)
+
+        configureRecentSentCard()
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
         tap.cancelsTouchesInView = false
@@ -345,6 +367,91 @@ final class SendFileViewController: UIViewController {
         stack.addArrangedSubview(progressCard)
     }
 
+    private func configureRecentSentCard() {
+        recentSentCard.axis = .vertical
+        recentSentCard.spacing = 10
+        recentSentCard.isLayoutMarginsRelativeArrangement = true
+        recentSentCard.directionalLayoutMargins = .init(top: 14, leading: 16, bottom: 14, trailing: 16)
+        AppMaterial.raise(recentSentCard, radius: AppRadius.card)
+
+        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? false
+        recentSentHeaderLabel.text = isZh ? "最近发送" : "Recent Sent"
+        recentSentHeaderLabel.font = .preferredFont(forTextStyle: .footnote)
+        recentSentHeaderLabel.textColor = AppColor.textSecondary
+
+        clearRecentSentButton.setTitle(isZh ? "清空" : "Clear", for: .normal)
+        clearRecentSentButton.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
+        clearRecentSentButton.setTitleColor(AppColor.danger, for: .normal)
+        clearRecentSentButton.setContentHuggingPriority(.required, for: .horizontal)
+        clearRecentSentButton.addAction(UIAction { [weak self] _ in self?.confirmClearRecentSent() }, for: .touchUpInside)
+
+        let header = UIStackView(arrangedSubviews: [recentSentHeaderLabel, UIView(), clearRecentSentButton])
+        header.axis = .horizontal
+        header.alignment = .center
+        recentSentCard.addArrangedSubview(header)
+
+        recentSentListStack.axis = .vertical
+        recentSentListStack.spacing = 8
+        recentSentCard.addArrangedSubview(recentSentListStack)
+
+        recentSentCard.isHidden = true
+        stack.addArrangedSubview(recentSentCard)
+    }
+
+    private func confirmClearRecentSent() {
+        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? false
+        let alert = UIAlertController(
+            title: isZh ? "清空发送记录" : "Clear Sent History",
+            message: isZh ? "确定清空所有最近发送记录吗？" : "Clear all recent sent history records?",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: isZh ? "取消" : "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: isZh ? "清空" : "Clear", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                _ = await self.environment.stolnk.clearSentHistory()
+                self.renderRecentSent()
+            }
+        })
+        present(alert, animated: true)
+    }
+
+    private func renderRecentSent() {
+        let items = environment.stolnk.recentSent
+        recentSentCard.isHidden = items.isEmpty
+        recentSentListStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        guard !items.isEmpty else { return }
+
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+
+        for item in items.prefix(15) {
+            let row = UIStackView()
+            row.axis = .vertical
+            row.spacing = 2
+
+            let nameLabel = UILabel()
+            nameLabel.text = item.filename
+            nameLabel.font = AppTypography.body
+            nameLabel.textColor = AppColor.textPrimary
+            nameLabel.lineBreakMode = .byTruncatingMiddle
+
+            let targetShort = shortSubdomain(item.targetAddress)
+            let sizeText = item.size > 0 ? formatter.string(fromByteCount: Int64(item.size)) : ""
+            let transportText = item.transport.isEmpty ? "" : "[\(item.transport.uppercased())]"
+            let metaParts = ["→ \(targetShort)", sizeText, transportText].filter { !$0.isEmpty }
+            let metaLabel = UILabel()
+            metaLabel.text = metaParts.joined(separator: " · ")
+            metaLabel.font = .preferredFont(forTextStyle: .caption1)
+            metaLabel.textColor = AppColor.textSecondary
+            metaLabel.lineBreakMode = .byTruncatingTail
+
+            row.addArrangedSubview(nameLabel)
+            row.addArrangedSubview(metaLabel)
+            recentSentListStack.addArrangedSubview(row)
+        }
+    }
+
     // MARK: - 状态与渲染
 
     private var trimmedTarget: String {
@@ -393,6 +500,7 @@ final class SendFileViewController: UIViewController {
 
         renderChips()
         renderFiles()
+        renderRecentSent()
     }
 
     private func renderChips() {

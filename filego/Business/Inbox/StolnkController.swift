@@ -59,9 +59,19 @@ final class StolnkController {
         var fraction: Double
     }
 
+    struct SentRecordItem: Identifiable, Equatable, Sendable {
+        let id: String
+        let filename: String
+        let size: Int
+        let targetAddress: String
+        let transport: String
+        let sentAt: Date
+    }
+
     private(set) var status: StolnkStatus = .connecting
     private(set) var inboxes: [InboxSummary] = []
     private(set) var recent: [LandedFile] = []
+    private(set) var recentSent: [SentRecordItem] = []
     private(set) var name: String?
     private(set) var plan: PlanState?
     private(set) var account: AccountInfo?
@@ -360,6 +370,25 @@ final class StolnkController {
                 )
             }
         }
+        if let sentArr = obj["recentSent"] as? [[String: Any]] {
+            recentSent = sentArr.compactMap { item -> SentRecordItem? in
+                guard let sid = item["id"] as? String,
+                      let fname = item["filename"] as? String else { return nil }
+                let size = (item["size"] as? Int) ?? Int((item["size"] as? Double) ?? 0)
+                let target = (item["targetAddress"] as? String) ?? ""
+                let transport = (item["transport"] as? String) ?? ""
+                let sentAtMs = (item["sentAt"] as? Double) ?? Double((item["sentAt"] as? Int64) ?? 0)
+                let sentAt = sentAtMs > 0 ? Date(timeIntervalSince1970: sentAtMs / 1000.0) : Date()
+                return SentRecordItem(
+                    id: sid,
+                    filename: fname,
+                    size: size,
+                    targetAddress: target,
+                    transport: transport,
+                    sentAt: sentAt
+                )
+            }
+        }
 
         NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
         if wasRegistered != isRegistered {
@@ -392,6 +421,30 @@ final class StolnkController {
 
     func isNameAvailable(_ candidate: String) async -> Bool? {
         NameRules.problem(with: candidate) == nil ? true : false
+    }
+
+    func clearSentHistory() async -> Bool {
+        do {
+            _ = try await engine?.dispatchAsync("clear_sent_records")
+            recentSent = []
+            NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    func clearReceivedHistory() async -> Bool {
+        do {
+            _ = try await engine?.dispatchAsync("clear_received_files")
+            recent = []
+            NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
     }
 
     func rename(to chosen: String) async throws {
