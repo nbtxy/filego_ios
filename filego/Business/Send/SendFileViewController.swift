@@ -438,7 +438,12 @@ final class SendFileViewController: UIViewController {
 
             let targetShort = shortSubdomain(item.targetAddress)
             let sizeText = item.size > 0 ? formatter.string(fromByteCount: Int64(item.size)) : ""
-            let transportText = item.transport.isEmpty ? "" : "[\(item.transport.uppercased())]"
+            let transportText: String
+            if item.transport.isEmpty {
+                transportText = ""
+            } else {
+                transportText = "[\(TransferTransport(wire: item.transport).label)]"
+            }
             let metaParts = ["→ \(targetShort)", sizeText, transportText].filter { !$0.isEmpty }
             let metaLabel = UILabel()
             metaLabel.text = metaParts.joined(separator: " · ")
@@ -720,9 +725,15 @@ final class SendFileViewController: UIViewController {
                     Task { @MainActor [weak self] in
                         guard let self else { return }
                         self.progressView.setProgress(Float(fraction), animated: true)
-                        let transportText = transport == .lan
-                            ? R.Strings.sendTransportLan.localizedString()
-                            : R.Strings.sendTransportCloud.localizedString()
+                        let transportText: String
+                        switch transport {
+                        case .lan:
+                            transportText = R.Strings.sendTransportLan.localizedString()
+                        case .p2p:
+                            transportText = R.Strings.sendTransportP2p.localizedString()
+                        case .relay:
+                            transportText = R.Strings.sendTransportCloud.localizedString()
+                        }
                         let speed = formatTransferSpeed(bytesPerSecond)
                         self.progressMetaLabel.text = "\(transportText) · \(speed) · \(Int(fraction * 100))%"
                     }

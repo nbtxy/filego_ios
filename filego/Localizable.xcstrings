@@ -3987,6 +3987,7 @@
       }
     },
     "pro.plan.lifetime.badge" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4020,6 +4021,7 @@
       }
     },
     "pro.plan.lifetime.ctaFallback" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4036,6 +4038,7 @@
       }
     },
     "pro.plan.lifetime.fallbackPrice" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4103,6 +4106,7 @@
       }
     },
     "pro.plan.yearly.fallbackPrice" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4136,6 +4140,7 @@
       }
     },
     "pro.plan.yearly.title" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4860,7 +4865,24 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "局域网直传"
+            "value" : "局域网直连"
+          }
+        }
+      }
+    },
+    "send.transport.p2p" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "P2P Direct"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "P2P 直连"
           }
         }
       }

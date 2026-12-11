@@ -120,6 +120,7 @@ final class StolnkController {
     private var pendingPushToken: String?
     private var resolvedReceiveFolder: URL
     private var lastIncomingBroadcastAt: CFTimeInterval = 0
+    private var cancelledIncomingIDs: Set<String> = []
 
     private static var apnsEnvironment: String {
         #if DEBUG
@@ -234,10 +235,11 @@ final class StolnkController {
         case "send.progress":
             let frac = (obj["progress"] as? Double) ?? 0
             let bps = (obj["bytesPerSecond"] as? Double) ?? 0
-            let tr = (obj["transport"] as? String) == "lan" ? TransferTransport.lan : .relay
+            let tr = TransferTransport(wire: (obj["transport"] as? String) ?? "relay")
             sendProgressHandler?(frac, bps, tr)
         case "receive.started":
             if let fid = obj["fileId"] as? String {
+                guard !cancelledIncomingIDs.contains(fid) else { break }
                 let fname = (obj["name"] as? String) ?? fid
                 let fsize = (obj["size"] as? Int) ?? (obj["size"] as? NSNumber)?.intValue ?? 0
                 let folder = receiveFolder ?? resolvedReceiveFolder
@@ -256,9 +258,8 @@ final class StolnkController {
                 NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
             }
         case "receive.progress":
-            let p = (obj["progress"] as? Double) ?? 0
-            status = .receiving(progress: p)
             if let fid = obj["fileId"] as? String {
+                guard !cancelledIncomingIDs.contains(fid) else { break }
                 let written = (obj["written"] as? Int) ?? (obj["written"] as? NSNumber)?.intValue ?? 0
                 let total = (obj["total"] as? Int) ?? (obj["total"] as? NSNumber)?.intValue ?? 0
                 if var item = incoming[fid] {
@@ -276,6 +277,8 @@ final class StolnkController {
                     )
                 }
             }
+            let p = (obj["progress"] as? Double) ?? 0
+            status = .receiving(progress: p)
             let now = CACurrentMediaTime()
             if now - lastIncomingBroadcastAt >= 0.065 || p >= 1.0 {
                 lastIncomingBroadcastAt = now
@@ -287,6 +290,7 @@ final class StolnkController {
                let fid = f["fileId"] as? String,
                let fname = f["name"] as? String,
                let path = f["path"] as? String {
+                cancelledIncomingIDs.remove(fid)
                 incoming.removeValue(forKey: fid)
                 if incoming.isEmpty { status = .ready }
                 let landed = LandedFile(
@@ -304,12 +308,16 @@ final class StolnkController {
                 NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
             }
         case "receive.failed":
-            if let fid = obj["fileId"] as? String {
+            let fid = obj["fileId"] as? String
+            if let fid {
                 incoming.removeValue(forKey: fid)
             }
             if incoming.isEmpty { status = .ready }
             if let err = obj["error"] as? String, !err.isEmpty {
-                lastError = err
+                let isUserCancel = err == "cancelled" || (fid.map { cancelledIncomingIDs.contains($0) } ?? false)
+                if !isUserCancel {
+                    lastError = err
+                }
             }
             NotificationCenter.default.post(name: .stolnkIncomingDidChange, object: self)
             NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
@@ -420,7 +428,15 @@ final class StolnkController {
     }
 
     func isNameAvailable(_ candidate: String) async -> Bool? {
-        NameRules.problem(with: candidate) == nil ? true : false
+        let normalised = NameRules.normalise(candidate)
+        guard NameRules.problem(with: normalised) == nil else { return false }
+        do {
+            let data = try await engine?.dispatchAsync("name_available", params: ["name": normalised])
+            return data?["available"] as? Bool
+        } catch {
+            // 问不出来时返回 nil（.unknown），不阻断提交，也绝不误报「已被占用」。
+            return nil
+        }
     }
 
     func clearSentHistory() async -> Bool {
@@ -482,9 +498,14 @@ final class StolnkController {
 
     func refreshIncoming() async { await poll() }
     func cancelIncoming(_ fileID: String) async {
+        if cancelledIncomingIDs.count > 256 {
+            cancelledIncomingIDs.removeAll()
+        }
+        cancelledIncomingIDs.insert(fileID)
         incoming.removeValue(forKey: fileID)
         if incoming.isEmpty { status = .ready }
         NotificationCenter.default.post(name: .stolnkIncomingDidChange, object: self)
+        NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
         engine?.dispatch(command: ["type": "cancel_job", "job_id": fileID])
     }
 

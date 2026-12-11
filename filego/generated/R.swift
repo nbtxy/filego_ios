@@ -288,6 +288,7 @@ nonisolated enum R {
         static let sendToDevice = "send.toDevice"
         static let sendTransportCloud = "send.transport.cloud"
         static let sendTransportLan = "send.transport.lan"
+        static let sendTransportP2p = "send.transport.p2p"
         static let shareCopied = "share.copied"
         static let shareCopy = "share.copy"
         static let shareCreate = "share.create"
