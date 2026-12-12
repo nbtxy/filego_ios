@@ -1,5 +1,5 @@
 • All-new 1.2 unified core engine: faster, rock-solid transfers with consistent experience across iOS, macOS, Windows, Android, and Linux
 • Live receiving progress: track incoming transfer progress bars and received bytes right inside your Received folder
 • Smarter notifications: tap push notifications to jump straight into your Inbox; when the app is open on another screen, a quick alert lets you open Inbox with one tap
-• Faster automatic LAN direct transfer on the same Wi-Fi and more reliable real-time Shared Clipboard sync across devices
+• Faster automatic LAN direct transfer on the same Wi-Fi
 • Stability improvements and UI polish

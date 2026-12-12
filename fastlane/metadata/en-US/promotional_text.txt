@@ -1,1 +1,1 @@
-All-new 1.2 engine! Receive files via your permanent link, read AI HTML & Markdown natively, transfer fast over LAN, and sync your clipboard across every device.
+All-new 1.2 engine! Receive files via your permanent link, read AI HTML & Markdown natively and transfer fast over LAN.

@@ -20,12 +20,11 @@ YOUR FILES, ON YOUR PHONE
 • Browse as a list or grid; long-press to multi-select for batch move, compress, hide, save to Photos, share, or delete
 • Built-in ZIP compression and extraction for ZIP, TAR, TAR.GZ, and GZ archives
 • Hide sensitive files and folders with a password into a private vault excluded from storage usage — type the password in Search to reveal them
-• Shared Clipboard (yourname.stolnk.com/clip) syncs text in real time across your devices and any browser
 • Preview images, video, audio, PDFs, text, Markdown, and HTML, with batch save to Photos
 • Deleted items stay in Trash for 30 days, with a clear breakdown of local storage
 
 PRIVACY & MULTI-DEVICE SYNC
-No sign-in is required to receive files — your device identity is protected by a local cryptographic key pair. Optionally sign in with an email verification code to sync membership, Shared Clipboard, and linked devices (with online status) across iPhone, Mac, Windows, Android, and Linux. No ads, no tracking, no analytics SDKs, and you can delete your device anytime inside the app.
+No sign-in is required to receive files — your device identity is protected by a local cryptographic key pair. Optionally sign in with an email verification code to sync membership and linked devices (with online status) across iPhone, Mac, Windows, Android, and Linux. No ads, no tracking, no analytics SDKs, and you can delete your device anytime inside the app.
 
 FREE, WITH OPTIONAL MEMBERSHIP
 Stolnk is free to download, and every iPhone gets a permanent custom subdomain (yourname.stolnk.com) that you can change anytime. Optional membership unlocks download links, password protection, up to 7-day offline cloud retention, files up to 20 GB each, and 300 GB of monthly relay — synced across all devices under your email account.

@@ -1,6 +1,6 @@
 ENGLISH
 
-1. No sign-in required for core receiving. On first launch, choose an available subdomain (3–20 lowercase letters, digits, or hyphens). The device identity is a key pair generated in Secure Enclave. Email OTP sign-in (Me → Email Account) is optional and used to link devices, sync Shared Clipboard, and bind membership across devices.
+1. No sign-in required for core receiving. On first launch, choose an available subdomain (3–20 lowercase letters, digits, or hyphens). The device identity is a key pair generated in Secure Enclave. Email OTP sign-in (Me → Email Account) is optional and used to link devices and bind membership across devices.
 
 2. Receiving: each device has one permanent address, https://yourname.stolnk.com. Open Received with the bottom-left button on the Drive home screen, or Me → My address. Open that address in Safari on any device and upload a file; it is encrypted in the browser and arrives in Received. Push notifications alert the user when offline files are waiting.
 
@@ -17,7 +17,7 @@ ENGLISH
 
 6. HTML and Markdown previews are local file previews, not a general browser. Both load remote images automatically and ask before full-page external navigation.
 
-7. Local file tools & clipboard: long-press for multi-select, local ZIP/TAR/GZ compression & extraction, optional password-protected hidden vault (Library/Application Support/StolnkVault, revealed via Search), batch Save to Photos (NSPhotoLibraryAddUsageDescription), and Shared Clipboard (Me → Shared Clipboard, synced in real time with https://yourname.stolnk.com/clip and linked devices).
+7. Local file tools: long-press for multi-select, local ZIP/TAR/GZ compression & extraction, optional password-protected hidden vault (Library/Application Support/StolnkVault, revealed via Search), batch Save to Photos (NSPhotoLibraryAddUsageDescription).
 
 8. No ads, ATT prompt, analytics SDK, or third-party tracking. Backend: https://stolnk.com on Cloudflare.
 
@@ -25,11 +25,11 @@ ENGLISH
 
 中文
 
-1. 接收文件无需登录或演示账号；首次启动选一个可用子域名，设备身份为安全隔区生成的密钥对。邮箱验证码登录（我的 → 邮箱账号）为可选项，用于多设备关联、同步剪贴板与绑定会员权益。
+1. 接收文件无需登录或演示账号；首次启动选一个可用子域名，设备身份为安全隔区生成的密钥对。邮箱验证码登录（我的 → 邮箱账号）为可选项，用于多设备关联与绑定会员权益。
 2. 接收：每台设备拥有永久收件地址 https://yourname.stolnk.com，任意浏览器即可加密上传；离线文件到达时会通过推送通知提醒。
 3. 发送：支持「发送到设备」（局域网直传或云端中转）及「创建下载链接」（会员功能，非端到端加密，表单已明确说明）。
 4. 定价：免费下载，仅通过 App 内 StoreKit（我的 → 会员）提供年度订阅（com.nbtxy.filego.member.yearly，早鸟价 $4.99/年）与终身买断（com.nbtxy.filego.member.lifetime，早鸟价 $14.99 一次性），无外部购买链接。购买/恢复前需登录邮箱以便会员绑定到邮箱账号并跨设备同步。所有用户的子域名均为永久归属且可随时修改；会员解锁下载链接、密码保护、7 天离线暂存、20 GB 单文件与 300 GB/月中转额度。
 5. 删除设备：「我的 → 删除设备」立即释放子域名并删除本机服务端数据。
 6. HTML/Markdown 为本地预览，自动加载远程图片，外链跳转先询问。
-7. 本地功能：长按多选、ZIP/TAR/GZ 压缩解压、带密码的本地隐藏目录（搜索输入密码查看）、批量保存到相册（仅添加权限）、共享剪贴板。
+7. 本地功能：长按多选、ZIP/TAR/GZ 压缩解压、带密码的本地隐藏目录（搜索输入密码查看）、批量保存到相册（仅添加权限）。
 8. 无广告/ATT/统计 SDK；仅用标准加密算法（TLS、P-256/AES-GCM/HKDF/SHA-256）。
