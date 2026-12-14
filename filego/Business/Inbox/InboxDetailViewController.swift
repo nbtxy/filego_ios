@@ -25,6 +25,9 @@ private nonisolated enum Row: Hashable {
     case password
     case pause
     case pauseNote
+    case treeSharing
+    case remoteManage
+    case subdirMkdir
     case clear
     case dangerNote
 }
@@ -47,6 +50,9 @@ final class InboxDetailViewController: UIViewController {
     private var collectionView: UICollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<Section, Row>!
     private let pauseSwitch = UISwitch()
+    private let treeSharingSwitch = UISwitch()
+    private let remoteManageSwitch = UISwitch()
+    private let subdirMkdirSwitch = UISwitch()
 
     /// 这台设备唯一的地址。还没拉到（刚注册、离线）时为 nil。
     private var inbox: InboxSummary? { environment.stolnk.inbox }
@@ -66,6 +72,12 @@ final class InboxDetailViewController: UIViewController {
         view.backgroundColor = AppColor.background
         pauseSwitch.onTintColor = AppColor.ink
         pauseSwitch.addTarget(self, action: #selector(pauseToggled), for: .valueChanged)
+        for sw in [treeSharingSwitch, remoteManageSwitch, subdirMkdirSwitch] {
+            sw.onTintColor = AppColor.ink
+        }
+        treeSharingSwitch.addTarget(self, action: #selector(treeSharingToggled), for: .valueChanged)
+        remoteManageSwitch.addTarget(self, action: #selector(remoteManageToggled), for: .valueChanged)
+        subdirMkdirSwitch.addTarget(self, action: #selector(subdirMkdirToggled), for: .valueChanged)
         configureCollectionView()
         NotificationCenter.default.addObserver(
             self, selector: #selector(stateDidChange),
@@ -215,6 +227,36 @@ final class InboxDetailViewController: UIViewController {
             cell.contentConfiguration = note(R.Strings.inboxDetailPauseHint.localizedString())
             cell.accessories = []
 
+        case .treeSharing:
+            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+            var content = UIListContentConfiguration.valueCell()
+            content.applyPaperColors()
+            content.text = isZh ? "允许同账号设备查看目录树" : "Share directory tree with same-account devices"
+            cell.contentConfiguration = content
+            treeSharingSwitch.isOn = environment.stolnk.treeSharingEnabled
+            cell.accessories = [.customView(
+                configuration: .init(customView: treeSharingSwitch, placement: .trailing()))]
+
+        case .remoteManage:
+            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+            var content = UIListContentConfiguration.valueCell()
+            content.applyPaperColors()
+            content.text = isZh ? "在线时允许同账号整理目录与重命名" : "Allow remote organizing & renaming while online"
+            cell.contentConfiguration = content
+            remoteManageSwitch.isOn = environment.stolnk.allowRemoteManage
+            cell.accessories = [.customView(
+                configuration: .init(customView: remoteManageSwitch, placement: .trailing()))]
+
+        case .subdirMkdir:
+            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+            var content = UIListContentConfiguration.valueCell()
+            content.applyPaperColors()
+            content.text = isZh ? "投递子目录不存在时自动创建" : "Auto-create missing target subdirectories"
+            cell.contentConfiguration = content
+            subdirMkdirSwitch.isOn = environment.stolnk.allowSubdirMkdir
+            cell.accessories = [.customView(
+                configuration: .init(customView: subdirMkdirSwitch, placement: .trailing()))]
+
         case .clear:
             cell.contentConfiguration = action(
                 R.Strings.inboxClear.localizedString(), icon: "clock.arrow.circlepath")
@@ -271,8 +313,8 @@ final class InboxDetailViewController: UIViewController {
                 [.name(status.short), .nameNote(status.detail), .senderName], toSection: .naming)
             snapshot.appendItems(
                 inbox.hasPassword
-                    ? [.sizeLimit, .senderScope, .dailyLimit, .password, .pause, .pauseNote]
-                    : [.sizeLimit, .senderScope, .dailyLimit, .pause, .pauseNote],
+                    ? [.sizeLimit, .senderScope, .dailyLimit, .password, .pause, .pauseNote, .treeSharing, .remoteManage, .subdirMkdir]
+                    : [.sizeLimit, .senderScope, .dailyLimit, .pause, .pauseNote, .treeSharing, .remoteManage, .subdirMkdir],
                 toSection: .options)
             snapshot.appendItems([.clear, .dangerNote], toSection: .danger)
         } else {
@@ -545,6 +587,21 @@ extension InboxDetailViewController {
                 ?? environment.stolnk.lastError
                 ?? R.Strings.commonRetry.localizedString())
     }
+
+    @objc private func treeSharingToggled() {
+        let on = treeSharingSwitch.isOn
+        Task { try? await environment.stolnk.setWorkspacePrefs(treeSharingEnabled: on) }
+    }
+
+    @objc private func remoteManageToggled() {
+        let on = remoteManageSwitch.isOn
+        Task { try? await environment.stolnk.setWorkspacePrefs(allowRemoteManage: on) }
+    }
+
+    @objc private func subdirMkdirToggled() {
+        let on = subdirMkdirSwitch.isOn
+        Task { try? await environment.stolnk.setWorkspacePrefs(allowSubdirMkdir: on) }
+    }
 }
 
 extension InboxDetailViewController: UICollectionViewDelegate {
@@ -562,7 +619,7 @@ extension InboxDetailViewController: UICollectionViewDelegate {
         case .name, .setName: navigationController?.pushViewController(
             InboxNameViewController(environment: environment), animated: true)
         case .clear: confirmClear()
-        case .address, .nameNote, .password, .pause, .pauseNote, .dangerNote:
+        case .address, .nameNote, .password, .pause, .pauseNote, .treeSharing, .remoteManage, .subdirMkdir, .dangerNote:
             break
         }
     }
@@ -572,7 +629,7 @@ extension InboxDetailViewController: UICollectionViewDelegate {
         _ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath
     ) -> Bool {
         switch dataSource.itemIdentifier(for: indexPath) {
-        case .address, .nameNote, .password, .pause, .pauseNote, .dangerNote:
+        case .address, .nameNote, .password, .pause, .pauseNote, .treeSharing, .remoteManage, .subdirMkdir, .dangerNote:
             return false
         default:
             return true

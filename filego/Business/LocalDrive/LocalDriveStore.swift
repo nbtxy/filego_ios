@@ -17,16 +17,17 @@ final class LocalDriveStore {
     static let rootID = ""
 
     /**
-     专属接收文件夹的 id（`Documents/Received`）。
-
-     这台设备唯一的收件地址 `<name>.stolnk.com` 收到的文件都落在这里。它不出现在根目录
-     的网格里——入口是 Drive 首页左下角那个按钮——也不能被改名、移动或删除：
-     `StolnkController` 的绑定以它的路径为准，挪走了下一个文件就没处落。磁盘上的名字
-     固定为英文，显示名走本地化（`drive.received.title`）。
+     虚拟「收到的内容」视图 id。磁盘上不再保留专属 `Documents/Received/` 文件夹，
+     收到的文件默认直接落入 `Documents/` 根目录（或 AI 指定的子目录）。
+     历史版本留下的 `Documents/Received/` 若为空会在启动时自动清理，非空则作为普通文件夹保留。
      */
-    static let receivedID = "Received"
+    static let receivedID = "__stolnk_virtual_inbox__"
+    private static let legacyReceivedFolderName = "Received"
 
     static func isReceived(_ id: String) -> Bool { id == receivedID }
+
+    /// 目录结构变更回调（新建/重命名/移动/删除/恢复文件夹时触发，用于同步加密目录树快照）。
+    var onDirectoriesChanged: (() -> Void)?
 
     /**
      `Documents/Inbox/` 是 iOS 给 App 投递「用 Stolnk 打开」文件的系统目录。
@@ -63,10 +64,22 @@ final class LocalDriveStore {
             root
             ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         try? fm.createDirectory(at: self.root, withIntermediateDirectories: true)
-        try? fm.createDirectory(
-            at: self.root.appendingPathComponent(Self.receivedID, isDirectory: true),
-            withIntermediateDirectories: true)
+        cleanupEmptyLegacyReceivedFolder()
         migrateLegacyTrash()
+    }
+
+    /// 历史版本会在 `Documents/Received` 建一个专属收件文件夹。
+    /// 若为空目录则直接清理；若里面仍有老文件则作为普通文件夹保留在根目录，不丢失用户数据。
+    private func cleanupEmptyLegacyReceivedFolder() {
+        let legacy = root.appendingPathComponent(Self.legacyReceivedFolderName, isDirectory: true)
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: legacy.path, isDirectory: &isDir), isDir.boolValue else {
+            return
+        }
+        if let contents = try? fm.contentsOfDirectory(atPath: legacy.path),
+           contents.filter({ !$0.hasPrefix(".") }).isEmpty {
+            try? fm.removeItem(at: legacy)
+        }
     }
 
     /**
@@ -117,6 +130,7 @@ final class LocalDriveStore {
     }
 
     func list(in folderID: String, sort: NodeSort, order: SortOrder) throws -> [DriveNode] {
+        if Self.isReceived(folderID) { return [] }
         let directory = url(for: folderID)
         let entries = try fm.contentsOfDirectory(
             at: directory,
@@ -126,8 +140,8 @@ final class LocalDriveStore {
         let nodes = entries
             .filter { !isHidden($0.lastPathComponent) }
             .compactMap { makeNode(at: $0) }
-            // 接收文件夹只从左下角入口进；系统投递的 Inbox 不归用户管，都不显示。
-            .filter { !Self.isReceived($0.id) && !Self.isSystemInbox($0.id) }
+            // 系统投递的 Inbox 不归用户管，不显示。
+            .filter { !Self.isSystemInbox($0.id) }
         return sorted(nodes, by: sort, order: order)
     }
 
@@ -149,7 +163,7 @@ final class LocalDriveStore {
         let needle = query.lowercased()
         guard !needle.isEmpty else { return [] }
         var found: [DriveNode] = []
-        let base = url(for: folderID)
+        let base = Self.isReceived(folderID) ? root : url(for: folderID)
         guard
             let walker = fm.enumerator(
                 at: base,
@@ -175,12 +189,13 @@ final class LocalDriveStore {
         let unique = FileNameSanitizer.uniqueName(for: safe, in: parent)
         let target = parent.appendingPathComponent(unique, isDirectory: true)
         try fm.createDirectory(at: target, withIntermediateDirectories: false)
+        onDirectoriesChanged?()
         return makeNode(at: target) ?? node(at: id(for: target) ?? "")!
     }
 
-    /// 接收文件夹与系统投递目录都不是用户能改的：它们的路径有外部含义。
+    /// 系统投递目录不是用户能改的：它的路径由 iOS 系统接管。
     private func refuseIfProtected(_ node: DriveNode) throws {
-        if Self.isReceived(node.id) || Self.isSystemInbox(node.id) {
+        if Self.isSystemInbox(node.id) {
             throw CocoaError(.fileWriteNoPermission)
         }
     }
@@ -198,6 +213,7 @@ final class LocalDriveStore {
         guard safe != node.name else { return }
         let unique = FileNameSanitizer.uniqueName(for: safe, in: parent)
         try fm.moveItem(at: source, to: parent.appendingPathComponent(unique))
+        if node.isFolder { onDirectoriesChanged?() }
     }
 
     func move(_ node: DriveNode, to parentID: String) throws {
@@ -206,6 +222,7 @@ final class LocalDriveStore {
         let destination = url(for: parentID)
         let unique = FileNameSanitizer.uniqueName(for: node.name, in: destination)
         try fm.moveItem(at: source, to: destination.appendingPathComponent(unique))
+        if node.isFolder { onDirectoriesChanged?() }
     }
 
     // MARK: - 压缩与解压
@@ -476,6 +493,7 @@ final class LocalDriveStore {
             trashedAt: Date()
         )
         writeTrashIndex(index)
+        if node.isFolder { onDirectoriesChanged?() }
     }
 
     /// 系统「打开方式」送进来的文件：拷进树里，原文件不动。
@@ -558,6 +576,7 @@ final class LocalDriveStore {
         var index = readTrashIndex()
         index.removeValue(forKey: item.storageName)
         writeTrashIndex(index)
+        if item.isFolder { onDirectoriesChanged?() }
         return parentID
     }
 
@@ -566,6 +585,7 @@ final class LocalDriveStore {
         var index = readTrashIndex()
         index.removeValue(forKey: item.storageName)
         writeTrashIndex(index)
+        if node.isFolder { onDirectoriesChanged?() }
     }
 
     /// 清空。索引整份丢掉，不逐条删——反正对账时磁盘说了算。
@@ -726,9 +746,7 @@ final class LocalDriveStore {
             id: id,
             parentId: parent == "." ? "" : parent,
             kind: isFolder ? .folder : .file,
-            name: Self.isReceived(id)
-                ? R.Strings.driveReceivedTitle.localizedString()
-                : url.lastPathComponent,
+            name: url.lastPathComponent,
             size: Int64(values?.fileSize ?? 0),
             updatedAt: values?.contentModificationDate ?? Date()
         )

@@ -23,6 +23,8 @@ extension Notification.Name {
     static let stolnkTextRecordsDidChange = Notification.Name("stolnk.text-records-did-change")
     /// 收到一条文本。`userInfo["recordID"]` 是记录 UUID 字符串，用来打开查看页。
     static let stolnkDidReceiveText = Notification.Name("stolnk.did-receive-text")
+    /// 同账号在线设备远程整理了工作目录（新建目录/重命名/移动），本地文件列表需立刻刷新。
+    static let stolnkWorkspaceDidChange = Notification.Name("stolnk.workspace-did-change")
 }
 
 struct IncomingTransfer: Equatable, Sendable {
@@ -85,6 +87,9 @@ final class StolnkController {
     private(set) var shares: [ShareSummary] = []
     private(set) var shareUpload: ShareUpload?
     private(set) var incoming: [String: IncomingTransfer] = [:]
+    private(set) var treeSharingEnabled = true
+    private(set) var allowRemoteManage = true
+    private(set) var allowSubdirMkdir = true
     /// 文本记录，最新的在前。存储上限见 `TextTransferStore`。
     private(set) var textRecords: [TextRecord] = []
     private let lanPresence = LanPresence()
@@ -159,7 +164,8 @@ final class StolnkController {
             dataDir: dataDir,
             receiveFolder: recv,
             baseHost: sendBaseHost,
-            platform: "ios"
+            platform: "ios",
+            excludedTopDirs: [LocalDriveStore.systemInboxID]
         ) { [weak self] raw in
             Task { @MainActor [weak self] in
                 self?.handleEngineEvent(raw)
@@ -334,6 +340,8 @@ final class StolnkController {
             }
             NotificationCenter.default.post(name: .stolnkIncomingDidChange, object: self)
             NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
+        case "workspace.changed":
+            NotificationCenter.default.post(name: .stolnkWorkspaceDidChange, object: self)
         default:
             break
         }
@@ -348,6 +356,11 @@ final class StolnkController {
 
         name = obj["deviceName"] as? String
         lastError = obj["receiveError"] as? String
+        if let wp = obj["workspacePrefs"] as? [String: Any] {
+            if let v = wp["treeSharingEnabled"] as? Bool { treeSharingEnabled = v }
+            if let v = wp["allowRemoteManage"] as? Bool { allowRemoteManage = v }
+            if let v = wp["allowSubdirMkdir"] as? Bool { allowSubdirMkdir = v }
+        }
 
         if let st = obj["receiveStatus"] as? [String: Any], let kind = st["kind"] as? String {
             switch kind {
@@ -842,6 +855,20 @@ final class StolnkController {
     }
 
     func folder(for inboxID: String) -> URL? { receiveFolder }
+    func syncWorkspaceTree(force: Bool = false) {
+        engine?.dispatch(command: ["type": "sync_workspace_tree", "force": force])
+    }
+    func setWorkspacePrefs(
+        treeSharingEnabled: Bool? = nil,
+        allowRemoteManage: Bool? = nil,
+        allowSubdirMkdir: Bool? = nil
+    ) async throws {
+        var params: [String: Any] = [:]
+        if let treeSharingEnabled { params["tree_sharing_enabled"] = treeSharingEnabled }
+        if let allowRemoteManage { params["allow_remote_manage"] = allowRemoteManage }
+        if let allowSubdirMkdir { params["allow_subdir_mkdir"] = allowSubdirMkdir }
+        _ = try await engine?.dispatchAsync("set_workspace_prefs", params: params)
+    }
     func setOrigin(_ url: URL) {}
     func resetOrigin() {}
     func handle(_ error: Error) { lastError = error.localizedDescription }

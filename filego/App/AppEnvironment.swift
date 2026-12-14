@@ -18,8 +18,11 @@ final class AppEnvironment {
         self.services = services
         self.keyValueStore = keyValueStore
         self.drive = LocalDriveStore()
-        self.stolnk = StolnkController(receiveFolder: drive.url(for: LocalDriveStore.receivedID))
+        self.stolnk = StolnkController(receiveFolder: drive.root)
         self.membership = MembershipService(stolnk: stolnk)
+        self.drive.onDirectoriesChanged = { [weak stolnk = self.stolnk] in
+            stolnk?.syncWorkspaceTree()
+        }
 
         services.register(stolnk, as: StolnkController.self)
     }

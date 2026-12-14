@@ -108,16 +108,25 @@ final class DriveListViewController: UIViewController {
 
     private var visibleNodes: [DriveNode] {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let base = query.isEmpty ? viewModel.nodes : searchResults
-        guard isReceivedFolder else { return base }
-        // 收件箱忽略「排序」菜单：收到的东西按收到时间倒序，最新的在最前面。
-        let dates = inboxReceivedDates
-        return base.sorted { lhs, rhs in
-            let left = receivedAt(for: lhs, dates: dates)
-            let right = receivedAt(for: rhs, dates: dates)
-            if left != right { return left > right }
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        guard isReceivedFolder else {
+            return query.isEmpty ? viewModel.nodes : searchResults
         }
+        // 虚拟收件箱：从核心的最近落地记录构造（跨根目录与所有子目录），按收到时间倒序。
+        var seen = Set<String>()
+        var items: [(DriveNode, Date)] = []
+        for file in environment.stolnk.recent {
+            guard FileManager.default.fileExists(atPath: file.fileURL.path),
+                  let id = environment.drive.id(for: file.fileURL),
+                  !id.isEmpty,
+                  seen.insert(id).inserted,
+                  let node = environment.drive.node(at: id) else { continue }
+            if !query.isEmpty && !node.name.localizedCaseInsensitiveContains(query) { continue }
+            items.append((node, file.receivedAt))
+        }
+        return items.sorted { lhs, rhs in
+            if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+            return lhs.0.name.localizedStandardCompare(rhs.0.name) == .orderedAscending
+        }.map(\.0)
     }
 
     private var selectableNodes: [DriveNode] {
@@ -158,6 +167,9 @@ final class DriveListViewController: UIViewController {
     private var visibleIncoming: [IncomingTransfer] {
         guard searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
         guard !isInboxTextMode else { return [] }
+        if isReceivedFolder {
+            return Array(environment.stolnk.incoming.values)
+        }
         return environment.stolnk.incoming(in: environment.drive.url(for: folderId))
     }
 
@@ -212,6 +224,7 @@ final class DriveListViewController: UIViewController {
     private var incomingObserver: (any NSObjectProtocol)?
     private var stateObserver: (any NSObjectProtocol)?
     private var expiredObserver: (any NSObjectProtocol)?
+    private var workspaceObserver: (any NSObjectProtocol)?
 
     private var isRoot: Bool { folderId == rootId }
     private var isReceivedFolder: Bool { LocalDriveStore.isReceived(folderId) }
@@ -227,6 +240,7 @@ final class DriveListViewController: UIViewController {
         if let incomingObserver { NotificationCenter.default.removeObserver(incomingObserver) }
         if let stateObserver { NotificationCenter.default.removeObserver(stateObserver) }
         if let expiredObserver { NotificationCenter.default.removeObserver(expiredObserver) }
+        if let workspaceObserver { NotificationCenter.default.removeObserver(workspaceObserver) }
         if let textRecordsObserver {
             NotificationCenter.default.removeObserver(textRecordsObserver)
         }
@@ -298,18 +312,25 @@ final class DriveListViewController: UIViewController {
                 self.updateReceivedBadge()
             }
         }
+        workspaceObserver = NotificationCenter.default.addObserver(
+            forName: .stolnkWorkspaceDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.reload()
+            }
+        }
     }
 
     /// 只有根目录那一份计数：每个页面都数一遍会重复累加。
     private func countUnseen(_ note: Notification) {
-        guard let files = note.userInfo?["files"] as? [LandedFile] else { return }
-        let received = environment.drive.url(for: LocalDriveStore.receivedID).standardizedFileURL.path
-        let count = files.filter { $0.fileURL.standardizedFileURL.path.hasPrefix(received + "/") }.count
-        guard count > 0, navigationController?.topViewController.map({
+        guard let files = note.userInfo?["files"] as? [LandedFile], !files.isEmpty else { return }
+        guard navigationController?.topViewController.map({
             ($0 as? DriveListViewController)?.isReceivedFolder != true
         }) ?? true else { return }
         let previous: Int = environment.keyValueStore.value(forKey: Self.unseenKey) ?? 0
-        environment.keyValueStore.set(previous + count, forKey: Self.unseenKey)
+        environment.keyValueStore.set(previous + files.count, forKey: Self.unseenKey)
     }
 
     /**
@@ -920,8 +941,7 @@ final class DriveListViewController: UIViewController {
     /// 在途的 + 落地后还没看过的。
     private func updateReceivedBadge() {
         guard isRoot else { return }
-        let inFlight = environment.stolnk.incoming(
-            in: environment.drive.url(for: LocalDriveStore.receivedID)).count
+        let inFlight = environment.stolnk.incoming.count
         let unseen: Int = environment.keyValueStore.value(forKey: Self.unseenKey) ?? 0
         let total = inFlight + unseen
         receivedBadge.text = total > 99 ? "99+" : " \(total) "
