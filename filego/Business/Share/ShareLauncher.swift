@@ -94,6 +94,70 @@ enum ShareLauncher {
         presenter.present(UINavigationController(rootViewController: form), animated: true)
     }
 
+    static func startBatch(
+        from presenter: UIViewController,
+        environment: AppEnvironment,
+        files: [BatchShareViewController.File]
+    ) {
+        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        guard !files.isEmpty else { return }
+        guard files.allSatisfy({ $0.size > 0 }) else {
+            return alert(
+                on: presenter,
+                title: R.Strings.shareEmptyTitle.localizedString(),
+                message: R.Strings.shareEmptyMessage.localizedString())
+        }
+        let stolnk = environment.stolnk
+        guard stolnk.plan?.isPro == true else {
+            return showUpgrade(on: presenter, environment: environment)
+        }
+        if stolnk.plan?.addressActive == false {
+            let alert = UIAlertController(
+                title: R.Strings.nameStatusExpired.localizedString(),
+                message: R.Strings.nameStatusExpiredDetail.localizedString(),
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(
+                title: R.Strings.nameSetNew.localizedString(), style: .default
+            ) { _ in
+                presenter.navigationController?.pushViewController(
+                    InboxNameViewController(environment: environment), animated: true)
+            })
+            alert.addAction(UIAlertAction(
+                title: R.Strings.commonOk.localizedString(), style: .cancel))
+            presenter.present(alert, animated: true)
+            return
+        }
+        if let plan = stolnk.plan {
+            if let limit = plan.shareLimit, stolnk.shares.count + files.count > limit {
+                return showUpgrade(on: presenter, environment: environment)
+            }
+            let maximum = ShareFormatting.maxFileSize(isPro: plan.isPro)
+            if files.contains(where: { $0.size > maximum }) {
+                return alert(
+                    on: presenter,
+                    title: R.Strings.shareTooBigTitle.localizedString(),
+                    message: R.Strings.shareTooBigMessage.formatted(ByteFormatting.quota(maximum)))
+            }
+            let total = files.reduce(Int64(0)) { $0 + $1.size }
+            if Int64(plan.relayLimit - plan.relayUsed) < total {
+                return alert(
+                    on: presenter,
+                    title: R.Strings.quotaExceededTitle.localizedString(),
+                    message: R.Strings.quotaExceededMessage.localizedString())
+            }
+        }
+        let controller = BatchShareViewController(
+            environment: environment, files: files
+        ) { [weak presenter] urls in
+            guard let presenter else { return }
+            PaperToast.show(
+                isZh ? "已创建 \(urls.count) 条链接并复制" : "Created \(urls.count) links and copied them",
+                in: presenter.view)
+            HapticManager.notification(.success)
+        }
+        presenter.present(UINavigationController(rootViewController: controller), animated: true)
+    }
+
     private static func showUpgrade(on presenter: UIViewController, environment: AppEnvironment) {
         PlanViewController.handleUpgradeRequired(on: presenter, environment: environment)
     }

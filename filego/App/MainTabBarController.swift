@@ -101,6 +101,20 @@ final class MainNavigationController: UINavigationController {
         return top.folderId == LocalDriveStore.receivedID
     }
 
+    func openTextRecord(_ record: TextRecord, animated: Bool = true) {
+        loadViewIfNeeded()
+        if presentedViewController != nil {
+            dismiss(animated: false)
+        }
+        if let top = topViewController as? TextViewController, top.recordID == record.id {
+            return
+        }
+        pushViewController(
+            TextViewController(environment: environment, record: record),
+            animated: animated
+        )
+    }
+
     func openReceivedFolder(animated: Bool = true) {
         loadViewIfNeeded()
         guard let router = retainedRouter else { return }

@@ -1,0 +1,94 @@
+import UIKit
+
+/**
+ 收件箱「文本」页的宫格卡片。
+
+ 文件用 `DriveNodeCell` 的缩略图位表示，文本没有缩略图，能拿来认的只有正文本身——
+ 所以卡片的正文预览占主角，右下角补一行收到时间。尺寸与文件卡一致（同一个
+ `gridItemHeight`），两种页签切换时网格不会跳。
+ */
+final class InboxTextCell: UICollectionViewCell {
+    private let card = MaterialView(surface: .paper, elevation: .card)
+    private let iconBox = UIView()
+    private let icon = UIImageView()
+    private let previewLabel = UILabel()
+    private let timeLabel = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+
+        card.frame = contentView.bounds
+        card.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        card.cornerRadius = AppRadius.card
+        contentView.addSubview(card)
+
+        // 和 `TextViewController` 的头部同一个橙色文本气泡，让人一眼认出这是文本。
+        iconBox.backgroundColor = AppColor.orange.withAlphaComponent(0.14)
+        iconBox.layer.cornerRadius = AppRadius.control
+        iconBox.layer.cornerCurve = .continuous
+        iconBox.translatesAutoresizingMaskIntoConstraints = false
+
+        icon.image = UIImage(systemName: "text.bubble.fill")
+        icon.tintColor = AppColor.orange
+        icon.contentMode = .scaleAspectFit
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        iconBox.addSubview(icon)
+
+        previewLabel.font = .preferredFont(forTextStyle: .subheadline)
+        previewLabel.adjustsFontForContentSizeCategory = true
+        previewLabel.textColor = AppColor.textPrimary
+        previewLabel.numberOfLines = 4
+        previewLabel.lineBreakMode = .byTruncatingTail
+        // 卡片高度固定：时间必须完整，正文预览可以少显示几行。
+        previewLabel.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        previewLabel.setContentHuggingPriority(.defaultLow, for: .vertical)
+        previewLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        timeLabel.font = AppTypography.rowMeta
+        timeLabel.adjustsFontForContentSizeCategory = true
+        timeLabel.textColor = AppColor.textSecondary
+        timeLabel.setContentCompressionResistancePriority(.required, for: .vertical)
+        timeLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        card.addSubview(iconBox)
+        card.addSubview(previewLabel)
+        card.addSubview(timeLabel)
+
+        NSLayoutConstraint.activate([
+            iconBox.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+            iconBox.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
+            iconBox.widthAnchor.constraint(equalToConstant: 30),
+            iconBox.heightAnchor.constraint(equalToConstant: 30),
+            icon.centerXAnchor.constraint(equalTo: iconBox.centerXAnchor),
+            icon.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 16),
+            icon.heightAnchor.constraint(equalToConstant: 16),
+
+            previewLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+            previewLabel.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+            previewLabel.topAnchor.constraint(equalTo: iconBox.bottomAnchor, constant: 10),
+
+            timeLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+            timeLabel.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+            timeLabel.topAnchor.constraint(greaterThanOrEqualTo: previewLabel.bottomAnchor, constant: 8),
+            timeLabel.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(with record: TextRecord) {
+        let text = record.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        previewLabel.text = text.isEmpty
+            ? R.Strings.historyTextLabel.localizedString()
+            : text
+        timeLabel.text = record.date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        previewLabel.text = nil
+        timeLabel.text = nil
+    }
+}

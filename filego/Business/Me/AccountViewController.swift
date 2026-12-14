@@ -182,10 +182,16 @@ final class AccountViewController: UIViewController {
                 let seen = Self.relativeDateFormatter.localizedString(for: device.lastSeenDate, relativeTo: Date())
                 baseStatus = R.Strings.accountDeviceOfflineLastSeen.formatted(statusText, seen)
             }
+            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+            var statusLine = baseStatus
+            if !device.isCurrent, let name = device.name,
+               environment.stolnk.isOnSameLAN(name: name) {
+                statusLine += isZh ? " · 局域网" : " · LAN"
+            }
             if let osLabel = device.platformLabel {
-                content.secondaryText = "\(osLabel) · \(baseStatus)"
+                content.secondaryText = "\(osLabel) · \(statusLine)"
             } else {
-                content.secondaryText = baseStatus
+                content.secondaryText = statusLine
             }
             content.secondaryTextProperties.color = device.online
                 ? AppColor.FileTile.folderForeground

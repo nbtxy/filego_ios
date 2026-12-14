@@ -139,6 +139,12 @@ final class DrawerContainerViewController: UIViewController, UIGestureRecognizer
         mainNavigationController.openReceivedFolder(animated: animated)
     }
 
+    /// 从文本通知进来：先收起抽屉，再把查看页推进主导航栈。
+    func openTextRecord(_ record: TextRecord, animated: Bool = true) {
+        setOpen(false, animated: false)
+        mainNavigationController.openTextRecord(record, animated: animated)
+    }
+
     func setOpen(_ open: Bool, animated: Bool) {
         let changed = open != isOpen
         isOpen = open

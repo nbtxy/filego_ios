@@ -15,7 +15,9 @@ final class RootViewController: UIViewController {
     private var current: UIViewController?
     private var pendingIncomingURL: URL?
     private var pendingOpenReceived = false
+    private var pendingTextRecordID: UUID?
     private weak var activeReceivedAlert: UIAlertController?
+    private weak var activeTextAlert: UIAlertController?
 
     init(environment: AppEnvironment) {
         self.environment = environment
@@ -43,7 +45,10 @@ final class RootViewController: UIViewController {
         view.backgroundColor = AppColor.background
         observeRegistrationChanges()
         observeLandedFiles()
+        observeReceivedText()
         showCurrentRegistrationState(animated: false)
+        processPendingOpenReceivedIfPossible(animated: false)
+        processPendingTextIfPossible(animated: false)
     }
 
     private func observeRegistrationChanges() {
@@ -64,10 +69,20 @@ final class RootViewController: UIViewController {
         )
     }
 
+    private func observeReceivedText() {
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleReceivedText(_:)),
+            name: .stolnkDidReceiveText,
+            object: nil
+        )
+    }
+
     @objc private func registrationDidChange() {
         showCurrentRegistrationState(animated: true)
         processPendingIncomingFileIfPossible()
         processPendingOpenReceivedIfPossible()
+        processPendingTextIfPossible()
     }
 
     @objc private func handleLandedFiles(_ notification: Notification) {
@@ -101,6 +116,69 @@ final class RootViewController: UIViewController {
             trigger: nil
         )
         UNUserNotificationCenter.current().add(request)
+    }
+
+    @objc private func handleReceivedText(_ notification: Notification) {
+        // 后台/锁屏收到时 `StolnkController` 已经发了本地通知，这里不再弹应用内提示。
+        guard UIApplication.shared.applicationState == .active,
+              environment.stolnk.isRegistered,
+              let raw = notification.userInfo?["recordID"] as? String,
+              let id = UUID(uuidString: raw),
+              let record = environment.stolnk.textRecord(id: id) else { return }
+        presentTextDialog(for: record)
+    }
+
+    private func presentTextDialog(for record: TextRecord) {
+        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        let title = isZh
+            ? R.Strings.textReceivedTitle.localizedString()
+            : R.Strings.textReceivedNotificationTitle.localizedString()
+        let preview = Self.textPreview(record.text)
+
+        let alert = UIAlertController(title: title, message: preview, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(
+            title: R.Strings.textLater.localizedString(), style: .cancel))
+        alert.addAction(UIAlertAction(
+            title: R.Strings.textView.localizedString(), style: .default
+        ) { [weak self] _ in
+            self?.openTextRecord(id: record.id, animated: true)
+        })
+
+        let presentNow = { [weak self] in
+            guard let self else { return }
+            let presenter = self.topmostPresenter()
+            self.activeTextAlert = alert
+            presenter.present(alert, animated: true)
+        }
+
+        if let existing = activeTextAlert, existing.presentingViewController != nil {
+            existing.dismiss(animated: false, completion: presentNow)
+        } else {
+            presentNow()
+        }
+    }
+
+    private static func textPreview(_ text: String) -> String {
+        let firstLine = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+        let trimmed = firstLine.trimmingCharacters(in: .whitespaces)
+        let source = trimmed.isEmpty ? text : trimmed
+        return source.count > 160 ? String(source.prefix(160)) + "…" : source
+    }
+
+    /// 从本地通知或应用内提示打开一条文本。记录可能还没被控制器载入（冷启动），
+    /// 所以先挂起，等注册态与抽屉壳就绪再推。
+    func openTextRecord(id: UUID, animated: Bool = true) {
+        pendingTextRecordID = id
+        processPendingTextIfPossible(animated: animated)
+    }
+
+    private func processPendingTextIfPossible(animated: Bool = true) {
+        guard let id = pendingTextRecordID,
+              environment.stolnk.isRegistered,
+              let drawer = current as? DrawerContainerViewController else { return }
+        pendingTextRecordID = nil
+        guard let record = environment.stolnk.textRecord(id: id) else { return }
+        drawer.openTextRecord(record, animated: animated)
     }
 
     func openReceivedFolder(animated: Bool = true) {
@@ -211,6 +289,7 @@ final class RootViewController: UIViewController {
             DispatchQueue.main.async { [weak self] in
                 self?.processPendingIncomingFileIfPossible()
                 self?.processPendingOpenReceivedIfPossible(animated: false)
+                self?.processPendingTextIfPossible(animated: false)
             }
         }
 

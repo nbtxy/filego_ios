@@ -47,17 +47,12 @@
 	<true/>
 	<key>UIFileSharingEnabled</key>
 	<true/>
-	<!-- LAN direct: answering a send page on the same Wi-Fi over WebRTC needs
-	     the local network. The Bonjour entry is only there so the one-off
-	     permission nudge in LocalNetworkPermission can browse something. -->
+	<!-- LAN discovery uses UDP multicast; the local network prompt is raised
+	     the first time the presence socket starts. -->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Receive files directly from a sender on the same Wi-Fi — faster, and never through our servers.</string>
+	<string>Stolnk uses your local network to find your other devices on the same Wi-Fi and transfer directly, faster, without going through our servers.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save previewed photos and videos to your Photos library.</string>
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_stolnk._tcp</string>
-	</array>
 	<!-- Video preview: picture-in-picture, and keeping sound when the app goes
 	     to the background, both require the audio background mode. -->
 	<key>UIBackgroundModes</key>

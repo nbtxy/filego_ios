@@ -19,6 +19,10 @@ extension Notification.Name {
     static let stolnkIncomingDidChange = Notification.Name("stolnk.incoming-did-change")
     static let stolnkAddressDidExpire = Notification.Name("stolnk.address-did-expire")
     static let stolnkAccountDidChange = Notification.Name("stolnk.account-did-change")
+    /// 文本记录（发出/收到）有变化。历史页与任何按方向筛选文本的地方监听它。
+    static let stolnkTextRecordsDidChange = Notification.Name("stolnk.text-records-did-change")
+    /// 收到一条文本。`userInfo["recordID"]` 是记录 UUID 字符串，用来打开查看页。
+    static let stolnkDidReceiveText = Notification.Name("stolnk.did-receive-text")
 }
 
 struct IncomingTransfer: Equatable, Sendable {
@@ -65,6 +69,7 @@ final class StolnkController {
         let targetAddress: String
         let transport: String
         let sentAt: Date
+        let path: String?
     }
 
     private(set) var status: StolnkStatus = .connecting
@@ -80,6 +85,20 @@ final class StolnkController {
     private(set) var shares: [ShareSummary] = []
     private(set) var shareUpload: ShareUpload?
     private(set) var incoming: [String: IncomingTransfer] = [:]
+    /// 文本记录，最新的在前。存储上限见 `TextTransferStore`。
+    private(set) var textRecords: [TextRecord] = []
+    private let lanPresence = LanPresence()
+    private var lanDeviceID: String?
+    private var lanDeviceName: String?
+
+    /// 局域网里发现的设备（含只有 deviceID、没广播名字的旧版本）。
+    /// 发送页只把有名字且不属于当前账号设备列表的 peer 显示成「局域网设备」。
+    private(set) var lanPeers: [LanPeer] = []
+
+    /// 同一局域网里的设备 ID。局域网任务是独立的一刀，先把钩子留在这里：
+    /// LocalSend-style UDP presence fills this with device ids discovered on
+    /// the LAN; `sendText` then passes `prefer_lan` for those devices.
+    var sameLanDeviceIDs: Set<String> { Set(lanPeers.map(\.deviceID)) }
 
     var receiveFolder: URL?
     var inbox: InboxSummary? { inboxes.first }
@@ -107,6 +126,7 @@ final class StolnkController {
     }
 
     private var engine: StolnkEngineClient?
+    private let textStore = TextTransferStore()
     private var sendProgressHandler: (@Sendable (Double, Double, TransferTransport) -> Void)?
     private var pendingPushToken: String?
     private var resolvedReceiveFolder: URL
@@ -128,6 +148,12 @@ final class StolnkController {
         let dataDir = appSupport.appendingPathComponent("Stolnk", isDirectory: true)
         let recv = receiveFolder ?? dataDir.appendingPathComponent("received", isDirectory: true)
         self.resolvedReceiveFolder = recv
+        self.textRecords = textStore.records
+        lanPresence.onChange = { [weak self] peers in
+            guard let self else { return }
+            self.lanPeers = peers
+            NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
+        }
 
         self.engine = StolnkEngineClient(
             dataDir: dataDir,
@@ -152,6 +178,11 @@ final class StolnkController {
             Task { @MainActor [weak self] in
                 self?.engine?.setForeground(true)
                 self?.clearPushBadge()
+                // Restart the presence socket: iOS may have suspended it while
+                // the app was in the background.
+                self?.lanDeviceID = nil
+                self?.lanDeviceName = nil
+                self?.updateLanPresence()
             }
         }
         NotificationCenter.default.addObserver(
@@ -161,6 +192,9 @@ final class StolnkController {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.engine?.setForeground(false)
+                // Keep the presence socket alive so the other devices can still
+                // see this iPhone while it is briefly in the background. iOS may
+                // suspend it later; we restart on foreground.
             }
         }
     }
@@ -239,6 +273,31 @@ final class StolnkController {
                 NotificationCenter.default.post(name: .stolnkIncomingDidChange, object: self)
                 NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
             }
+        case "receive.text":
+            guard let text = obj["text"] as? String, !text.isEmpty else { break }
+            let receivedAtMs = (obj["receivedAt"] as? Double)
+                ?? Double((obj["receivedAt"] as? Int64) ?? 0)
+            let receivedAt = receivedAtMs > 0
+                ? Date(timeIntervalSince1970: receivedAtMs / 1000.0)
+                : Date()
+            let record = TextRecord(
+                id: UUID(),
+                text: text,
+                sent: false,
+                counterpart: nil,
+                date: receivedAt
+            )
+            appendTextRecord(record)
+            NotificationCenter.default.post(
+                name: .stolnkDidReceiveText,
+                object: self,
+                userInfo: ["recordID": record.id.uuidString]
+            )
+            // 前台由 `RootViewController` 弹应用内提示；后台/锁屏才发本地通知，
+            // 和落地文件的分工一致，避免同一件事提示两遍。
+            if UIApplication.shared.applicationState != .active {
+                postTextReceivedNotification(for: record)
+            }
         case "receive.landed":
             if let f = obj["file"] as? [String: Any],
                let fid = f["fileId"] as? String,
@@ -312,6 +371,7 @@ final class StolnkController {
         else if obj["account"] is NSNull { account = nil }
         if let v = obj["accountDevices"], let d = try? JSONSerialization.data(withJSONObject: v),
            let parsed = try? decoder.decode([AccountDevice].self, from: d) { accountDevices = parsed }
+        updateLanPresence()
         if let recvArr = obj["receivedFiles"] as? [[String: Any]] {
             recent = recvArr.compactMap { item -> LandedFile? in
                 guard let fid = item["fileId"] as? String,
@@ -341,13 +401,15 @@ final class StolnkController {
                 let transport = (item["transport"] as? String) ?? ""
                 let sentAtMs = (item["sentAt"] as? Double) ?? Double((item["sentAt"] as? Int64) ?? 0)
                 let sentAt = sentAtMs > 0 ? Date(timeIntervalSince1970: sentAtMs / 1000.0) : Date()
+                let path = (item["path"] as? String) ?? ""
                 return SentRecordItem(
                     id: sid,
                     filename: fname,
                     size: size,
                     targetAddress: target,
                     transport: transport,
-                    sentAt: sentAt
+                    sentAt: sentAt,
+                    path: path.isEmpty ? nil : path
                 )
             }
         }
@@ -441,6 +503,177 @@ final class StolnkController {
             let msg = (failed["errorMessage"] as? String) ?? "Send failed"
             throw NSError(domain: "StolnkEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: msg])
         }
+    }
+
+    // MARK: - 文本
+
+    /// 发一段文本到收件箱。走专用的文本通道：一次加密 HTTP 请求，没有传输记录、
+    /// 没有 RTP/ICE 协商。发给本机时不走网络，只用本地记录模拟一来一回。
+    func sendText(_ rawText: String, to rawTarget: String) async throws {
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { throw TextSendError.empty }
+        guard text.utf8.count <= TextTransferStore.maxTextBytes else { throw TextSendError.tooLong }
+        guard let parsed = parseTarget(rawTarget) else { throw TextSendError.invalidTarget }
+
+        let shortTarget = shortAddress(parsed.label)
+        let now = Date()
+
+        // 发给自己：本机就是目标，别绕一圈网络。两条记录（发出 + 收到）都落本地，
+        // 历史页因此和真实收到的一模一样。
+        if isSelfTarget(shortTarget) {
+            appendTextRecord(TextRecord(
+                id: UUID(),
+                text: text,
+                sent: true,
+                counterpart: shortTarget,
+                date: now
+            ))
+            let received = TextRecord(
+                id: UUID(),
+                text: text,
+                sent: false,
+                counterpart: nil,
+                date: now
+            )
+            appendTextRecord(received)
+            return
+        }
+
+        guard let engine else { throw TextSendError.engineUnavailable }
+        let params: [String: Any] = [
+            "target": parsed.label,
+            "text": text,
+            "prefer_lan": isOnSameLAN(name: shortTarget),
+        ]
+        do {
+            _ = try await engine.dispatchAsync("send_text", params: params)
+        } catch {
+            throw TextSendError.server(error.localizedDescription)
+        }
+
+        appendTextRecord(TextRecord(
+            id: UUID(),
+            text: text,
+            sent: true,
+            counterpart: shortTarget,
+            date: Date()
+        ))
+        // 发送成功不发通知——macOS 端已经去掉了发送提示。历史页自己会刷新。
+    }
+
+    func textRecord(id: UUID) -> TextRecord? {
+        textRecords.first { $0.id == id }
+    }
+
+    private func appendTextRecord(_ record: TextRecord) {
+        textStore.add(record)
+        textRecords = textStore.records
+        NotificationCenter.default.post(
+            name: .stolnkTextRecordsDidChange,
+            object: self,
+            userInfo: ["recordID": record.id.uuidString]
+        )
+        // 文本不参与 `applySnapshotJSON`，但历史页和「我的」都挂在 state 通知上；
+        // 补一发，文本一到这些界面就会重画。
+        NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
+    }
+
+    private func postTextReceivedNotification(for record: TextRecord) {
+        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        let content = UNMutableNotificationContent()
+        content.title = isZh
+            ? R.Strings.textReceivedTitle.localizedString()
+            : R.Strings.textReceivedNotificationTitle.localizedString()
+        content.body = Self.textPreview(record.text)
+        content.sound = .default
+        content.userInfo = [
+            TextNotificationPayload.kindKey: TextNotificationPayload.kindText,
+            TextNotificationPayload.recordIDKey: record.id.uuidString,
+        ]
+        let request = UNNotificationRequest(
+            identifier: "stolnk.text.\(record.id.uuidString)",
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    /// 通知里的正文预览：取第一行、去掉首尾空白，太长就截断。
+    private static func textPreview(_ text: String) -> String {
+        let firstLine = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+        let trimmed = firstLine.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return String(text.prefix(120)) }
+        return trimmed.count > 120 ? String(trimmed.prefix(120)) + "…" : trimmed
+    }
+
+    // MARK: - 目标解析
+
+    func parseTarget(_ raw: String) -> (label: String, origin: URL)? {
+        TargetAddress.parse(
+            raw,
+            defaultBaseHost: sendBaseHost,
+            defaultScheme: sendScheme
+        )
+    }
+
+    func shortAddress(_ address: String) -> String {
+        TargetAddress.shortSubdomain(address, defaultBaseHost: sendBaseHost)
+    }
+
+    /// Stable local id so an iPhone that has an address but no email account
+    /// can still announce itself on the LAN.
+    private lazy var localLanDeviceID: String = {
+        let key = "lan.localDeviceID"
+        if let saved = UserDefaults.standard.string(forKey: key), !saved.isEmpty {
+            return saved
+        }
+        let value = "ios-" + (UIDevice.current.identifierForVendor?.uuidString ?? UUID().uuidString)
+        UserDefaults.standard.set(value, forKey: key)
+        return value
+    }()
+
+    private func updateLanPresence() {
+        let currentDevice = accountDevices.first(where: { $0.isCurrent })
+        let current = currentDevice?.deviceID ?? localLanDeviceID
+        // 只广播短子域名，绝不能是完整收件箱 URL。没有账号时从收件地址
+        // 反推名字，避免因为 `name` 为空而完全不公告。
+        let advertisedName = name ?? currentDevice?.name ?? inbox?.url ?? inboxes.first?.url ?? ""
+        let deviceShortName = shortAddress(advertisedName)
+        guard !deviceShortName.isEmpty else {
+            if lanDeviceID != nil {
+                lanPresence.stop()
+                lanDeviceID = nil
+                lanDeviceName = nil
+            }
+            return
+        }
+        guard current != lanDeviceID || deviceShortName != lanDeviceName else { return }
+        lanDeviceID = current
+        lanDeviceName = deviceShortName
+        if UIApplication.shared.applicationState != .background {
+            lanPresence.start(deviceID: current, name: deviceShortName)
+        } else {
+            lanPresence.stop()
+            // Forget the id/name so foregrounding starts the socket again.
+            lanDeviceID = nil
+            lanDeviceName = nil
+        }
+    }
+
+    func isSelfTarget(_ target: String) -> Bool {
+        guard let name, !name.isEmpty else { return false }
+        return name.caseInsensitiveCompare(target) == .orderedSame
+    }
+
+    /// 局域网直传的钩子。设备列表里找得到同名设备、且它被局域网探测标记过，
+    /// 才让引擎优先直连；发给自己永远不算（见 `sendText` 的本机分支）。
+    func isOnSameLAN(name: String?) -> Bool {
+        guard let name, !name.isEmpty else { return false }
+        guard let device = accountDevices.first(where: {
+            $0.name?.caseInsensitiveCompare(name) == .orderedSame
+        }) else { return false }
+        guard !device.isCurrent else { return false }
+        return sameLanDeviceIDs.contains(device.deviceID)
     }
 
     func incoming(in folder: URL) -> [IncomingTransfer] {
@@ -581,6 +814,26 @@ final class StolnkController {
 
     func setDisplayName(_ inbox: InboxSummary, to value: String) async throws {
         _ = try await engine?.dispatchAsync("update_inbox", params: ["inbox_id": inbox.inboxID, "display_name": value])
+    }
+
+    /// Server-enforced receive policies. nil clears a custom ceiling and falls
+    /// back to the plan's.
+    func updateInboxSettings(
+        _ inbox: InboxSummary,
+        senderScope: String? = nil,
+        maxFileSize: Int64?? = nil,
+        dailyBytes: Int64?? = nil
+    ) async throws {
+        var params: [String: Any] = ["inbox_id": inbox.inboxID]
+        if let senderScope { params["sender_scope"] = senderScope }
+        if let maxFileSize {
+            params["max_file_size"] = maxFileSize.map { $0 as Any } ?? NSNull()
+        }
+        if let dailyBytes {
+            params["daily_bytes"] = dailyBytes.map { $0 as Any } ?? NSNull()
+        }
+        _ = try await engine?.dispatchAsync("update_inbox", params: params)
+        await refreshInboxes()
     }
 
     func clearTransfers(_ inbox: InboxSummary) async throws -> Int {

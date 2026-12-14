@@ -53,7 +53,19 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
 
         let appDelegate = UIApplication.shared.delegate as? AppDelegate
-        if connectionOptions.notificationResponse != nil || appDelegate?.pendingOpenReceivedFromNotification == true {
+        if let response = connectionOptions.notificationResponse,
+           let textRecordID = TextNotificationPayload.recordID(
+               from: response.notification.request.content.userInfo) {
+            // 冷启动点在文本通知上：等根控制器把抽屉壳搭好再推查看页。
+            DispatchQueue.main.async {
+                rootViewController.openTextRecord(id: textRecordID, animated: false)
+            }
+        } else if let pendingTextRecordID = appDelegate?.pendingTextRecordID {
+            appDelegate?.pendingTextRecordID = nil
+            DispatchQueue.main.async {
+                rootViewController.openTextRecord(id: pendingTextRecordID, animated: false)
+            }
+        } else if connectionOptions.notificationResponse != nil || appDelegate?.pendingOpenReceivedFromNotification == true {
             appDelegate?.pendingOpenReceivedFromNotification = false
             DispatchQueue.main.async {
                 rootViewController.openReceivedFolder(animated: false)

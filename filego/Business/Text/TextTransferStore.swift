@@ -1,0 +1,103 @@
+import Foundation
+
+/**
+ 一条文本记录：发出去的一段文本，或收到的一段文本。
+
+ 文本本身就是记录——不像文件还有磁盘上的路径可以事后去找，所以正文必须落在
+ 记录里。`sent` 而不是方向枚举，是为了让历史筛选能直接 `entry.sent == ...`。
+
+ `nonisolated`：纯数据，默认的 MainActor 隔离会让 diffable 的条目类型不可用，
+ 也让后台解码多绕一层。见 `BusinessCommon/Models/Node.swift` 同样的理由。
+ */
+nonisolated struct TextRecord: Codable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let text: String
+    /// `true` 是发出去的；`false` 是收到的。
+    let sent: Bool
+    /// 发送目标（短地址，如 `maya`）；收到的文本没有发件地址，为 nil。
+    let counterpart: String?
+    let date: Date
+}
+
+/// 文本发送的错误。文案与服务端无关的都在本地，服务端错误原样透出。
+nonisolated enum TextSendError: LocalizedError {
+    case empty
+    case tooLong
+    case invalidTarget
+    case engineUnavailable
+    case server(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .empty: return R.Strings.textEmpty.localizedString()
+        case .tooLong: return R.Strings.textTooLong.localizedString()
+        case .invalidTarget: return R.Strings.textInvalidTarget.localizedString()
+        case .engineUnavailable: return R.Strings.textSendFailure.localizedString()
+        case .server(let message): return message
+        }
+    }
+}
+
+/**
+ 本地通知与通知点击共用的负载键。
+
+ 控制器写、AppDelegate / SceneDelegate 读——两边各写一份字符串键迟早会拼错。
+ 只放不可变的常量与纯函数，所以 `nonisolated`。
+ */
+nonisolated enum TextNotificationPayload {
+    static let kindKey = "stolnkKind"
+    static let kindText = "text"
+    static let recordIDKey = "recordID"
+
+    static func recordID(from userInfo: [AnyHashable: Any]) -> UUID? {
+        guard (userInfo[kindKey] as? String) == kindText,
+              let raw = userInfo[recordIDKey] as? String else { return nil }
+        return UUID(uuidString: raw)
+    }
+}
+
+/**
+ 文本记录在 `UserDefaults` 里的存储，对齐 macOS 端 `TextTransferStore`。
+
+ 文本走专用的文本通道（`send_text` / `receive.text`），从不写进收件文件夹，
+ 所以也没有文件系统可以依赖，只能自己持久化。
+ */
+@MainActor
+final class TextTransferStore {
+    /// 单条文本的上限。与 macOS 端一致。
+    static let maxTextBytes = 128 * 1024
+    /// 最多保留多少条。历史页只读这里，超出就丢最旧的。
+    static let maxRecords = 100
+
+    private static let defaultsKey = "com.nbtxy.stolnk.textRecords.v1"
+
+    private let defaults: UserDefaults
+    private(set) var records: [TextRecord]
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: Self.defaultsKey),
+           let decoded = try? JSONDecoder().decode([TextRecord].self, from: data) {
+            records = decoded
+        } else {
+            records = []
+        }
+    }
+
+    func add(_ record: TextRecord) {
+        records.insert(record, at: 0)
+        if records.count > Self.maxRecords {
+            records.removeLast(records.count - Self.maxRecords)
+        }
+        save()
+    }
+
+    func record(id: UUID) -> TextRecord? {
+        records.first { $0.id == id }
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(records) else { return }
+        defaults.set(data, forKey: Self.defaultsKey)
+    }
+}

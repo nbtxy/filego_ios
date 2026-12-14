@@ -7,6 +7,7 @@ private nonisolated enum Row: Hashable {
     case account
     case address
     case send
+    case history
     case links
     case plan
     case storage
@@ -164,6 +165,15 @@ final class MeViewController: UIViewController {
             content.secondaryText = nil
             cell.accessories = [.disclosureIndicator()]
 
+        case .history:
+            content.image = UIImage(systemName: "clock.arrow.circlepath")
+            content.imageProperties.tintColor = AppColor.FileTile.folderForeground
+            content.text = R.Strings.meHistory.localizedString()
+            // 和「链接」「回收站」同一条规矩：空的时候不写「0 条」这种噪音。
+            let count = stolnk.recentSent.count + stolnk.recent.count + stolnk.textRecords.count
+            content.secondaryText = count > 0 ? String(count) : nil
+            cell.accessories = [.disclosureIndicator()]
+
         case .links:
             // 出向链接，紧挨着入向地址：一个是别人发给你，一个是你发给别人，同一层级。
             content.image = UIImage(systemName: "link.badge.plus")
@@ -257,7 +267,8 @@ final class MeViewController: UIViewController {
         var snapshot = NSDiffableDataSourceSnapshot<Int, Row>()
         snapshot.appendSections([0])
         snapshot.appendItems(
-            [.account, .address, .send, .links, .plan, .storage, .trash, .deviceKey], toSection: 0)
+            [.account, .address, .send, .history, .links, .plan, .storage, .trash, .deviceKey],
+            toSection: 0)
         snapshot.appendSections([1])
         #if DEBUG
         snapshot.appendItems([.debugPanel, .version], toSection: 1)
@@ -305,6 +316,8 @@ extension MeViewController: UICollectionViewDelegate {
             navigate(InboxDetailViewController(environment: environment))
         case .send:
             SendFileViewController.present(from: self, environment: environment)
+        case .history:
+            navigate(HistoryViewController(environment: environment))
         case .links:
             navigate(ShareListViewController(environment: environment))
         #if DEBUG

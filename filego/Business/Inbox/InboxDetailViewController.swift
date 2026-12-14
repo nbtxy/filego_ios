@@ -20,6 +20,8 @@ private nonisolated enum Row: Hashable {
     case setName
     case senderName
     case sizeLimit
+    case senderScope
+    case dailyLimit
     case password
     case pause
     case pauseNote
@@ -171,12 +173,29 @@ final class InboxDetailViewController: UIViewController {
             cell.accessories = [PaperListCellStyle.disclosure]
 
         case .sizeLimit:
-            // 服务端按 GiB 定的（`limits.ts` 里 `2 * 1024 ** 3`），和中转额度同一类，
-            // 所以走 `quota` 而不是 `storage`——十进制会把它显示成「2.15 GB」。
+            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+            let detail = inbox.maxFileSize.map { ByteFormatting.quota($0) }
+                ?? (isZh ? "按套餐" : "Plan default")
             cell.contentConfiguration = value(
-                R.Strings.inboxDetailSizeLimit.localizedString(),
-                ByteFormatting.quota(Int64(inbox.sizeLimit)))
-            cell.accessories = []
+                R.Strings.inboxDetailSizeLimit.localizedString(), detail)
+            cell.accessories = [PaperListCellStyle.disclosure]
+
+        case .senderScope:
+            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+            let detail = inbox.senderScope == "same_account"
+                ? (isZh ? "同账号" : "Same account")
+                : (isZh ? "任何人" : "Anyone")
+            cell.contentConfiguration = value(
+                isZh ? "接收对象" : "Accept from", detail)
+            cell.accessories = [PaperListCellStyle.disclosure]
+
+        case .dailyLimit:
+            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+            let detail = inbox.dailyBytes.map { ByteFormatting.quota($0) }
+                ?? (isZh ? "按套餐" : "Plan default")
+            cell.contentConfiguration = value(
+                isZh ? "每日接收上限" : "Daily receive limit", detail)
+            cell.accessories = [PaperListCellStyle.disclosure]
 
         case .password:
             cell.contentConfiguration = value(
@@ -252,8 +271,8 @@ final class InboxDetailViewController: UIViewController {
                 [.name(status.short), .nameNote(status.detail), .senderName], toSection: .naming)
             snapshot.appendItems(
                 inbox.hasPassword
-                    ? [.sizeLimit, .password, .pause, .pauseNote]
-                    : [.sizeLimit, .pause, .pauseNote],
+                    ? [.sizeLimit, .senderScope, .dailyLimit, .password, .pause, .pauseNote]
+                    : [.sizeLimit, .senderScope, .dailyLimit, .pause, .pauseNote],
                 toSection: .options)
             snapshot.appendItems([.clear, .dangerNote], toSection: .danger)
         } else {
@@ -276,6 +295,115 @@ final class InboxDetailViewController: UIViewController {
 // MARK: - 操作
 
 extension InboxDetailViewController {
+    private func chooseSizeLimit(at indexPath: IndexPath) {
+        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        let options: [(String, Int64?)] = [
+            (isZh ? "按套餐" : "Plan default", nil),
+            ("100 MB", 100 * 1024 * 1024),
+            ("500 MB", 500 * 1024 * 1024),
+            ("1 GB", 1024 * 1024 * 1024),
+            ("2 GB", 2 * 1024 * 1024 * 1024),
+            ("5 GB", 5 * 1024 * 1024 * 1024),
+            ("10 GB", 10 * 1024 * 1024 * 1024),
+            ("20 GB", 20 * 1024 * 1024 * 1024),
+        ]
+        showLimitSheet(
+            title: R.Strings.inboxDetailSizeLimit.localizedString(),
+            options: options,
+            current: inbox?.maxFileSize,
+            at: indexPath
+        ) { [weak self] value in
+            self?.applyInboxSettings(maxFileSize: .some(value))
+        }
+    }
+
+    private func chooseDailyLimit(at indexPath: IndexPath) {
+        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        let options: [(String, Int64?)] = [
+            (isZh ? "按套餐" : "Plan default", nil),
+            ("500 MB", 500 * 1024 * 1024),
+            ("1 GB", 1024 * 1024 * 1024),
+            ("3 GB", 3 * 1024 * 1024 * 1024),
+            ("10 GB", 10 * 1024 * 1024 * 1024),
+            ("50 GB", 50 * 1024 * 1024 * 1024),
+            ("100 GB", 100 * 1024 * 1024 * 1024),
+        ]
+        showLimitSheet(
+            title: isZh ? "每日接收上限" : "Daily receive limit",
+            options: options,
+            current: inbox?.dailyBytes,
+            at: indexPath
+        ) { [weak self] value in
+            self?.applyInboxSettings(dailyBytes: .some(value))
+        }
+    }
+
+    private func chooseSenderScope(at indexPath: IndexPath) {
+        guard let inbox, let cell = collectionView.cellForItem(at: indexPath) else { return }
+        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        let sheet = UIAlertController(
+            title: isZh ? "接收对象" : "Accept from", message: nil, preferredStyle: .actionSheet)
+        let current = inbox.senderScope
+        let add = { [weak self] (title: String, value: String) in
+            let mark = current == value ? "✓ " : ""
+            sheet.addAction(UIAlertAction(title: mark + title, style: .default) { _ in
+                self?.applyInboxSettings(senderScope: value)
+            })
+        }
+        add(isZh ? "任何人" : "Anyone", "anyone")
+        add(isZh ? "同账号" : "Same account", "same_account")
+        sheet.addAction(UIAlertAction(title: R.Strings.commonCancel.localizedString(), style: .cancel))
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = cell
+            popover.sourceRect = cell.bounds
+        }
+        present(sheet, animated: true)
+    }
+
+    private func showLimitSheet(
+        title: String,
+        options: [(String, Int64?)],
+        current: Int64?,
+        at indexPath: IndexPath,
+        onPick: @escaping (Int64?) -> Void
+    ) {
+        guard let cell = collectionView.cellForItem(at: indexPath) else { return }
+        let sheet = UIAlertController(title: title, message: nil, preferredStyle: .actionSheet)
+        for option in options {
+            let mark = option.1 == current ? "✓ " : ""
+            sheet.addAction(UIAlertAction(title: mark + option.0, style: .default) { _ in
+                onPick(option.1)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: R.Strings.commonCancel.localizedString(), style: .cancel))
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = cell
+            popover.sourceRect = cell.bounds
+        }
+        present(sheet, animated: true)
+    }
+
+    private func applyInboxSettings(
+        senderScope: String? = nil,
+        maxFileSize: Int64?? = nil,
+        dailyBytes: Int64?? = nil
+    ) {
+        guard let inbox else { return }
+        Task {
+            do {
+                try await environment.stolnk.updateInboxSettings(
+                    inbox,
+                    senderScope: senderScope,
+                    maxFileSize: maxFileSize,
+                    dailyBytes: dailyBytes
+                )
+                HapticManager.notification(.success)
+            } catch {
+                showError(error)
+            }
+        }
+    }
+
     @objc private func pauseToggled() {
         guard let inbox else { return }
         let paused = pauseSwitch.isOn
@@ -428,10 +556,13 @@ extension InboxDetailViewController: UICollectionViewDelegate {
         case .share: shareAddress(from: collectionView.cellForItem(at: indexPath))
         case .qr: showQRCode()
         case .senderName: renameSenderName()
+        case .sizeLimit: chooseSizeLimit(at: indexPath)
+        case .senderScope: chooseSenderScope(at: indexPath)
+        case .dailyLimit: chooseDailyLimit(at: indexPath)
         case .name, .setName: navigationController?.pushViewController(
             InboxNameViewController(environment: environment), animated: true)
         case .clear: confirmClear()
-        case .address, .nameNote, .sizeLimit, .password, .pause, .pauseNote, .dangerNote:
+        case .address, .nameNote, .password, .pause, .pauseNote, .dangerNote:
             break
         }
     }
@@ -441,7 +572,7 @@ extension InboxDetailViewController: UICollectionViewDelegate {
         _ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath
     ) -> Bool {
         switch dataSource.itemIdentifier(for: indexPath) {
-        case .address, .nameNote, .sizeLimit, .password, .pause, .pauseNote, .dangerNote:
+        case .address, .nameNote, .password, .pause, .pauseNote, .dangerNote:
             return false
         default:
             return true

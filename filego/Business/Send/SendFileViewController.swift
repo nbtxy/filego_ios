@@ -1,4 +1,5 @@
 import StolnkCore
+import PhotosUI
 import StolnkLAN
 import UIKit
 import UniformTypeIdentifiers
@@ -30,6 +31,7 @@ final class SendFileViewController: UIViewController {
     private var stagedItems: [StagedItem]
     private var recentTargets: [String] = []
     private var isSending = false
+    private var fileModeViews: [UIView] = []
     private var sendTask: Task<Void, Never>?
     private var stateObserver: NSObjectProtocol?
 
@@ -43,6 +45,8 @@ final class SendFileViewController: UIViewController {
     private let devicesChipStack = UIStackView()
     private let recentSection = UIStackView()
     private let recentChipStack = UIStackView()
+    private let lanSection = UIStackView()
+    private let lanChipStack = UIStackView()
 
     // Optional password
     private let passwordCard = UIStackView()
@@ -51,9 +55,13 @@ final class SendFileViewController: UIViewController {
 
     // Files list
     private let filesHeaderLabel = UILabel()
+    private let addPhotoButton = PaperButton.ghost(
+        title: (Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "相册" : "Photos"),
+        image: UIImage(systemName: "photo.on.rectangle")
+    )
     private let addFileButton = PaperButton.ghost(
-        title: R.Strings.sendAddFiles.localizedString(),
-        image: UIImage(systemName: "plus")
+        title: (Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "文件" : "Files"),
+        image: UIImage(systemName: "folder")
     )
     private let filesListStack = UIStackView()
 
@@ -66,6 +74,21 @@ final class SendFileViewController: UIViewController {
 
     // Action button
     private let sendButton = PaperButton.primary(title: R.Strings.sendAction.localizedString())
+
+    // 文件 / 文本 mode
+    private let modeContainer = UIView()
+    private let modeControl = UISegmentedControl(items: [
+        (Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "文件" : "Files"),
+        (Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "文本" : "Text"),
+    ])
+    private let filesCardView = UIStackView()
+    private let textModeCard = UIStackView()
+    private let textView = UITextView()
+    private let textPlaceholder = UILabel()
+    private let textCountLabel = UILabel()
+    private let textSendButton = PaperButton.primary(
+        title: (Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "发送文本" : "Send Text"))
+    private var isSendingText = false
 
     // Recent sent history
     private let recentSentCard = UIStackView()
@@ -117,6 +140,7 @@ final class SendFileViewController: UIViewController {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.renderChips()
                 self?.renderRecentSent()
             }
         }
@@ -161,6 +185,7 @@ final class SendFileViewController: UIViewController {
         ])
 
         configureTargetCard()
+        configureTextModeCard()
         configurePasswordCard()
         configureFilesCard()
         configureProgressCard()
@@ -177,6 +202,8 @@ final class SendFileViewController: UIViewController {
         stack.addArrangedSubview(sendButton)
 
         configureRecentSentCard()
+        // Every view that belongs to file mode; text mode hides these in render().
+        fileModeViews = [passwordCard, filesCardView, progressCard, sendButton, recentSentCard]
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
         tap.cancelsTouchesInView = false
@@ -234,6 +261,7 @@ final class SendFileViewController: UIViewController {
         inputRow.alignment = .center
         inputRow.spacing = 8
         card.addArrangedSubview(inputRow)
+        configureModeControl(in: card)
 
         // My Devices chip row
         devicesSection.axis = .vertical
@@ -255,6 +283,19 @@ final class SendFileViewController: UIViewController {
         recentTitle.textColor = AppColor.textSecondary
         recentSection.addArrangedSubview(recentTitle)
         recentSection.addArrangedSubview(makeChipScroll(stack: recentChipStack))
+
+        // LAN devices (peers discovered on this network that are not account devices)
+        lanSection.axis = .vertical
+        lanSection.spacing = 6
+        let lanTitle = UILabel()
+        lanTitle.text = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+            ? "局域网设备" : "LAN Devices"
+        lanTitle.font = .preferredFont(forTextStyle: .caption1)
+        lanTitle.textColor = AppColor.textSecondary
+        lanSection.addArrangedSubview(lanTitle)
+        lanSection.addArrangedSubview(makeChipScroll(stack: lanChipStack))
+        lanSection.isHidden = true
+        card.addArrangedSubview(lanSection)
         card.addArrangedSubview(recentSection)
 
         stack.addArrangedSubview(card)
@@ -317,8 +358,145 @@ final class SendFileViewController: UIViewController {
         stack.addArrangedSubview(passwordCard)
     }
 
+    private func configureModeControl(in parent: UIStackView) {
+        modeContainer.backgroundColor = AppColor.paper2
+        modeContainer.layer.cornerRadius = 10
+        modeContainer.clipsToBounds = true
+        modeContainer.translatesAutoresizingMaskIntoConstraints = false
+
+        modeControl.selectedSegmentIndex = 0
+        modeControl.selectedSegmentTintColor = AppColor.ink
+        modeControl.backgroundColor = .clear
+        modeControl.setTitleTextAttributes(
+            [.foregroundColor: AppColor.textPrimary,
+             .font: UIFont.systemFont(ofSize: 14, weight: .medium)],
+            for: .normal)
+        modeControl.setTitleTextAttributes(
+            [.foregroundColor: UIColor.white,
+             .font: UIFont.systemFont(ofSize: 14, weight: .semibold)],
+            for: .selected)
+        modeControl.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
+        modeControl.translatesAutoresizingMaskIntoConstraints = false
+        modeContainer.addSubview(modeControl)
+
+        NSLayoutConstraint.activate([
+            modeContainer.heightAnchor.constraint(equalToConstant: 40),
+            modeControl.topAnchor.constraint(equalTo: modeContainer.topAnchor, constant: 3),
+            modeControl.bottomAnchor.constraint(equalTo: modeContainer.bottomAnchor, constant: -3),
+            modeControl.leadingAnchor.constraint(equalTo: modeContainer.leadingAnchor, constant: 3),
+            modeControl.trailingAnchor.constraint(equalTo: modeContainer.trailingAnchor, constant: -3),
+        ])
+        parent.addArrangedSubview(modeContainer)
+    }
+
+    private func configureTextModeCard() {
+        textModeCard.axis = .vertical
+        textModeCard.spacing = 10
+        textModeCard.isLayoutMarginsRelativeArrangement = true
+        textModeCard.directionalLayoutMargins = .init(top: 14, leading: 16, bottom: 14, trailing: 16)
+        AppMaterial.raise(textModeCard, radius: AppRadius.card)
+
+        let editorBox = UIView()
+        editorBox.backgroundColor = AppColor.well
+        editorBox.layer.cornerRadius = AppRadius.control
+        editorBox.layer.borderWidth = 1
+        editorBox.layer.borderColor = AppColor.line.cgColor
+        editorBox.translatesAutoresizingMaskIntoConstraints = false
+
+        textView.font = AppTypography.body
+        textView.backgroundColor = .clear
+        textView.textColor = AppColor.textPrimary
+        textView.textContainerInset = .init(top: 10, left: 8, bottom: 10, right: 8)
+        textView.delegate = self
+        textView.translatesAutoresizingMaskIntoConstraints = false
+        editorBox.addSubview(textView)
+
+        textPlaceholder.text = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+            ? "输入或粘贴要发送的文本…" : "Type or paste the text to send…"
+        textPlaceholder.font = AppTypography.body
+        textPlaceholder.textColor = AppColor.textSecondary
+        textPlaceholder.numberOfLines = 0
+        textPlaceholder.translatesAutoresizingMaskIntoConstraints = false
+        editorBox.addSubview(textPlaceholder)
+
+        NSLayoutConstraint.activate([
+            textView.topAnchor.constraint(equalTo: editorBox.topAnchor),
+            textView.leadingAnchor.constraint(equalTo: editorBox.leadingAnchor),
+            textView.trailingAnchor.constraint(equalTo: editorBox.trailingAnchor),
+            textView.bottomAnchor.constraint(equalTo: editorBox.bottomAnchor),
+            textView.heightAnchor.constraint(equalToConstant: 150),
+            textPlaceholder.topAnchor.constraint(equalTo: editorBox.topAnchor, constant: 12),
+            textPlaceholder.leadingAnchor.constraint(equalTo: editorBox.leadingAnchor, constant: 13),
+            textPlaceholder.trailingAnchor.constraint(equalTo: editorBox.trailingAnchor, constant: -13),
+        ])
+        textModeCard.addArrangedSubview(editorBox)
+
+        let pasteButton = UIButton(type: .system)
+        pasteButton.setTitle(
+            Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "粘贴" : "Paste",
+            for: .normal)
+        pasteButton.setImage(UIImage(systemName: "doc.on.clipboard"), for: .normal)
+        pasteButton.addTarget(self, action: #selector(pasteIntoText), for: .touchUpInside)
+
+        textCountLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        textCountLabel.textColor = AppColor.textSecondary
+        textCountLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        let metaRow = UIStackView(arrangedSubviews: [pasteButton, textCountLabel, UIView()])
+        metaRow.axis = .horizontal
+        metaRow.spacing = 10
+        metaRow.alignment = .center
+        textModeCard.addArrangedSubview(metaRow)
+
+        textSendButton.heightAnchor.constraint(equalToConstant: 46).isActive = true
+        textSendButton.addAction(
+            UIAction { [weak self] _ in self?.sendTextMessage() }, for: .touchUpInside)
+        textModeCard.addArrangedSubview(textSendButton)
+
+        textModeCard.isHidden = true
+        stack.addArrangedSubview(textModeCard)
+    }
+
+    @objc private func modeChanged() {
+        view.endEditing(true)
+        render()
+        scrollView.setContentOffset(.zero, animated: false)
+    }
+
+    @objc private func pasteIntoText() {
+        guard let pasted = UIPasteboard.general.string, !pasted.isEmpty else { return }
+        if textView.text.isEmpty {
+            textView.text = pasted
+        } else {
+            textView.text += (textView.text.hasSuffix("\n") ? "" : "\n") + pasted
+        }
+        render()
+    }
+
+    private func sendTextMessage() {
+        guard !isSendingText, parseTarget() != nil else { return }
+        let text = textView.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        isSendingText = true
+        textSendButton.isEnabled = false
+        Task {
+            do {
+                try await environment.stolnk.sendText(text, to: trimmedTarget)
+                textView.text = ""
+                HapticManager.notification(.success)
+                PaperToast.show(
+                    Locale.preferredLanguages.first?.hasPrefix("zh") == true
+                        ? "文本已发送" : "Text sent", in: view)
+            } catch {
+                showError(error.localizedDescription)
+            }
+            isSendingText = false
+            render()
+        }
+    }
+
     private func configureFilesCard() {
-        let card = UIStackView()
+        let card = filesCardView
         card.axis = .vertical
         card.spacing = 10
         card.isLayoutMarginsRelativeArrangement = true
@@ -328,10 +506,16 @@ final class SendFileViewController: UIViewController {
         filesHeaderLabel.font = .preferredFont(forTextStyle: .footnote)
         filesHeaderLabel.textColor = AppColor.textSecondary
 
-        addFileButton.setContentHuggingPriority(.required, for: .horizontal)
-        addFileButton.addAction(UIAction { [weak self] _ in self?.presentFilePicker() }, for: .touchUpInside)
+        addPhotoButton.addAction(
+            UIAction { [weak self] _ in self?.presentPhotoPicker() }, for: .touchUpInside)
+        addFileButton.addAction(
+            UIAction { [weak self] _ in self?.presentFilePicker() }, for: .touchUpInside)
+        let addButtons = UIStackView(arrangedSubviews: [addPhotoButton, addFileButton])
+        addButtons.axis = .horizontal
+        addButtons.spacing = 6
+        addButtons.setContentHuggingPriority(.required, for: .horizontal)
 
-        let header = UIStackView(arrangedSubviews: [filesHeaderLabel, UIView(), addFileButton])
+        let header = UIStackView(arrangedSubviews: [filesHeaderLabel, UIView(), addButtons])
         header.axis = .horizontal
         header.alignment = .center
         card.addArrangedSubview(header)
@@ -490,8 +674,18 @@ final class SendFileViewController: UIViewController {
 
     private func render() {
         suffixLabel.isHidden = hasExplicitDomain
-        passwordCard.isHidden = !needsPassword
-        progressCard.isHidden = !isSending
+        let textMode = modeControl.selectedSegmentIndex == 1
+        for view in fileModeViews { view.isHidden = textMode }
+        textModeCard.isHidden = !textMode
+        passwordCard.isHidden = textMode || !needsPassword
+        progressCard.isHidden = textMode || !isSending
+        modeControl.isEnabled = !isSending && !isSendingText
+        let trimmedText = textView.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        textCountLabel.text = textMode
+            ? "\(trimmedText.utf8.count) " + (Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "字节" : "bytes")
+            : ""
+        textPlaceholder.isHidden = !trimmedText.isEmpty
+        textSendButton.isEnabled = !isSendingText && !trimmedText.isEmpty && parseTarget() != nil
         targetField.isEnabled = !isSending
         passwordField.isEnabled = !isSending
         addFileButton.isEnabled = !isSending
@@ -510,6 +704,7 @@ final class SendFileViewController: UIViewController {
 
     private func renderChips() {
         let currentShort = shortSubdomain(trimmedTarget).lowercased()
+        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
 
         // My Devices
         devicesChipStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -518,7 +713,10 @@ final class SendFileViewController: UIViewController {
         for device in devices {
             guard let name = device.name else { continue }
             let selected = currentShort == name.lowercased()
-            let chip = makeChip(title: name, icon: "laptopcomputer", selected: selected) { [weak self] in
+            let title = environment.stolnk.isOnSameLAN(name: name)
+                ? name + (isZh ? " · 局域网" : " · LAN")
+                : name
+            let chip = makeChip(title: title, icon: "laptopcomputer", selected: selected) { [weak self] in
                 self?.selectTarget(name)
             }
             devicesChipStack.addArrangedSubview(chip)
@@ -537,6 +735,37 @@ final class SendFileViewController: UIViewController {
                 self?.selectTarget(short)
             }
             recentChipStack.addArrangedSubview(chip)
+        }
+
+        // LAN Devices: peers discovered on this network that are NOT in the
+        // signed-in account's device list. Legacy peers without a name can't
+        // be send targets, so they stay hidden.
+        lanChipStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let accountIDs = Set(environment.stolnk.accountDevices.map(\.deviceID))
+        var takenNames = deviceNames
+        if let me = environment.stolnk.name, !me.isEmpty {
+            takenNames.insert(shortSubdomain(me).lowercased())
+        }
+        var seenNames: Set<String> = []
+        let lanPeers = environment.stolnk.lanPeers.filter { peer in
+            guard let rawName = peer.name?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !rawName.isEmpty else { return false }
+            guard !accountIDs.contains(peer.deviceID) else { return false }
+            let short = shortSubdomain(rawName)
+            guard !short.isEmpty, !environment.stolnk.isSelfTarget(short) else { return false }
+            let key = short.lowercased()
+            guard !takenNames.contains(key), seenNames.insert(key).inserted else { return false }
+            return true
+        }
+        lanSection.isHidden = lanPeers.isEmpty
+        for peer in lanPeers {
+            guard let rawName = peer.name else { continue }
+            let short = shortSubdomain(rawName)
+            let selected = currentShort == short.lowercased()
+            let chip = makeChip(title: short, icon: "wifi", selected: selected) { [weak self] in
+                self?.selectTarget(short)
+            }
+            lanChipStack.addArrangedSubview(chip)
         }
     }
 
@@ -727,6 +956,8 @@ final class SendFileViewController: UIViewController {
                         self.progressView.setProgress(Float(fraction), animated: true)
                         let transportText: String
                         switch transport {
+                        case .local:
+                            transportText = R.Strings.sendTransportLocal.localizedString()
                         case .lan:
                             transportText = R.Strings.sendTransportLan.localizedString()
                         case .p2p:
@@ -807,5 +1038,51 @@ extension SendFileViewController: UIDocumentPickerDelegate {
             stagedItems.append(StagedItem(url: url, securityScoped: accessed))
         }
         render()
+    }
+}
+
+extension SendFileViewController: UITextViewDelegate {
+    func textViewDidChange(_ textView: UITextView) {
+        render()
+    }
+}
+
+extension SendFileViewController: PHPickerViewControllerDelegate {
+    private func presentPhotoPicker() {
+        var configuration = PHPickerConfiguration(photoLibrary: .shared())
+        configuration.filter = .images
+        configuration.selectionLimit = 0
+        let picker = PHPickerViewController(configuration: configuration)
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard !results.isEmpty else { return }
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("StolnkSendPhotos", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        for result in results {
+            let provider = result.itemProvider
+            guard provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) else { continue }
+            let base = provider.suggestedName ?? "Photo"
+            provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) {
+                [weak self] url, _ in
+                guard let self, let url else { return }
+                let ext = url.pathExtension.isEmpty ? "jpg" : url.pathExtension
+                let destination = folder.appendingPathComponent(
+                    "\(base)-\(UUID().uuidString.prefix(8)).\(ext)")
+                guard (try? FileManager.default.copyItem(at: url, to: destination)) != nil else {
+                    return
+                }
+                DispatchQueue.main.async {
+                    self.stagedItems.append(
+                        StagedItem(url: destination, securityScoped: false))
+                    self.render()
+                }
+            }
+        }
     }
 }

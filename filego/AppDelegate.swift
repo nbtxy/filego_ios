@@ -6,6 +6,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
 
     private(set) var environment: AppEnvironment!
     @MainActor var pendingOpenReceivedFromNotification = false
+    /// 冷启动时通知先于 `RootViewController` 到达，先存在这里交给 `SceneDelegate` 处理。
+    @MainActor var pendingTextRecordID: UUID?
 
     func application(
         _ application: UIApplication,
@@ -81,18 +83,31 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         didReceive response: UNNotificationResponse
     ) async {
         try? await UNUserNotificationCenter.current().setBadgeCount(0)
+        let textRecordID = TextNotificationPayload.recordID(
+            from: response.notification.request.content.userInfo)
         Task { @MainActor in
-            if let root = UIApplication.shared.connectedScenes
-                .compactMap({ $0 as? UIWindowScene })
-                .flatMap(\.windows)
-                .first(where: { $0.rootViewController is RootViewController })?
-                .rootViewController as? RootViewController {
+            if let textRecordID {
+                if let root = self.currentRootViewController() {
+                    root.openTextRecord(id: textRecordID)
+                } else {
+                    self.pendingTextRecordID = textRecordID
+                }
+            } else if let root = self.currentRootViewController() {
                 root.openReceivedFolder(animated: true)
             } else {
                 self.pendingOpenReceivedFromNotification = true
             }
             await self.environment?.stolnk.poll()
         }
+    }
+
+    @MainActor
+    private func currentRootViewController() -> RootViewController? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: { $0.rootViewController is RootViewController })?
+            .rootViewController as? RootViewController
     }
 
     func application(
