@@ -11,6 +11,7 @@ final class InboxTextCell: UICollectionViewCell {
     private let card = MaterialView(surface: .paper, elevation: .card)
     private let iconBox = UIView()
     private let icon = UIImageView()
+    private let unreadDot = UIView()
     private let moreButton = UIButton(type: .system)
     private let previewLabel = UILabel()
     private let timeLabel = UILabel()
@@ -19,6 +20,7 @@ final class InboxTextCell: UICollectionViewCell {
         super.init(frame: frame)
         backgroundColor = .clear
 
+        // `MaterialView` 自身禁用了触摸，只当底层纸面背景；所有内容与按钮都挂在 `contentView` 上。
         card.frame = contentView.bounds
         card.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         card.cornerRadius = AppRadius.card
@@ -35,6 +37,14 @@ final class InboxTextCell: UICollectionViewCell {
         icon.contentMode = .scaleAspectFit
         icon.translatesAutoresizingMaskIntoConstraints = false
         iconBox.addSubview(icon)
+
+        unreadDot.backgroundColor = AppColor.danger
+        unreadDot.layer.cornerRadius = 5
+        unreadDot.layer.borderWidth = 1.5
+        unreadDot.layer.borderColor = AppColor.white.cgColor
+        unreadDot.isUserInteractionEnabled = false
+        unreadDot.isHidden = true
+        unreadDot.translatesAutoresizingMaskIntoConstraints = false
 
         moreButton.setImage(
             UIImage(
@@ -63,14 +73,15 @@ final class InboxTextCell: UICollectionViewCell {
         timeLabel.setContentCompressionResistancePriority(.required, for: .vertical)
         timeLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        card.addSubview(iconBox)
-        card.addSubview(moreButton)
-        card.addSubview(previewLabel)
-        card.addSubview(timeLabel)
+        contentView.addSubview(iconBox)
+        contentView.addSubview(unreadDot)
+        contentView.addSubview(moreButton)
+        contentView.addSubview(previewLabel)
+        contentView.addSubview(timeLabel)
 
         NSLayoutConstraint.activate([
-            iconBox.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
-            iconBox.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
+            iconBox.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
+            iconBox.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 14),
             iconBox.widthAnchor.constraint(equalToConstant: 30),
             iconBox.heightAnchor.constraint(equalToConstant: 30),
             icon.centerXAnchor.constraint(equalTo: iconBox.centerXAnchor),
@@ -78,19 +89,24 @@ final class InboxTextCell: UICollectionViewCell {
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
 
-            moreButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -2),
+            unreadDot.centerXAnchor.constraint(equalTo: iconBox.trailingAnchor, constant: -1),
+            unreadDot.centerYAnchor.constraint(equalTo: iconBox.topAnchor, constant: 1),
+            unreadDot.widthAnchor.constraint(equalToConstant: 10),
+            unreadDot.heightAnchor.constraint(equalToConstant: 10),
+
+            moreButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -2),
             moreButton.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
             moreButton.widthAnchor.constraint(equalToConstant: 44),
             moreButton.heightAnchor.constraint(equalToConstant: 44),
 
-            previewLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
-            previewLabel.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+            previewLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
+            previewLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
             previewLabel.topAnchor.constraint(equalTo: iconBox.bottomAnchor, constant: 10),
 
-            timeLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
-            timeLabel.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+            timeLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
+            timeLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
             timeLabel.topAnchor.constraint(greaterThanOrEqualTo: previewLabel.bottomAnchor, constant: 8),
-            timeLabel.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14)
+            timeLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -14)
         ])
     }
 
@@ -102,6 +118,7 @@ final class InboxTextCell: UICollectionViewCell {
             ? R.Strings.historyTextLabel.localizedString()
             : text
         timeLabel.text = record.date.formatted(date: .abbreviated, time: .shortened)
+        unreadDot.isHidden = record.sent || record.isRead
         moreButton.menu = menu
     }
 
@@ -109,6 +126,7 @@ final class InboxTextCell: UICollectionViewCell {
         super.prepareForReuse()
         previewLabel.text = nil
         timeLabel.text = nil
+        unreadDot.isHidden = true
         moreButton.menu = nil
     }
 }

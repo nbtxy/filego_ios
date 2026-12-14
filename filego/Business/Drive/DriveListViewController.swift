@@ -69,7 +69,6 @@ final class DriveListViewController: UIViewController {
     // MARK: - 收件箱（收到的消息）
 
     private var textRecordsObserver: (any NSObjectProtocol)?
-    private var receivedTextObserver: (any NSObjectProtocol)?
 
     /// 收件箱仅展示收到的消息（文本）。
     private var isInboxTextMode: Bool { isReceivedFolder }
@@ -178,9 +177,6 @@ final class DriveListViewController: UIViewController {
     private var isRoot: Bool { folderId == rootId }
     private var isReceivedFolder: Bool { LocalDriveStore.isReceived(folderId) }
 
-    /// 进过接收文件夹之后落地的文件数。角标的另一半（在途的那一半来自 `incoming(in:)`）。
-    private static let unseenKey = "drive.received.unseen"
-
     deinit {
         openFileTask?.cancel()
         searchTask?.cancel()
@@ -192,9 +188,6 @@ final class DriveListViewController: UIViewController {
         if let workspaceObserver { NotificationCenter.default.removeObserver(workspaceObserver) }
         if let textRecordsObserver {
             NotificationCenter.default.removeObserver(textRecordsObserver)
-        }
-        if let receivedTextObserver {
-            NotificationCenter.default.removeObserver(receivedTextObserver)
         }
     }
 
@@ -219,10 +212,6 @@ final class DriveListViewController: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        if isReceivedFolder {
-            // 看过了：清掉首页角标里「已落地未查看」的那一半。
-            environment.keyValueStore.set(0, forKey: Self.unseenKey)
-        }
         updateReceivedBadge()
     }
 
@@ -270,15 +259,6 @@ final class DriveListViewController: UIViewController {
                 self?.reload()
             }
         }
-    }
-
-    /// 只有根目录那一份计数：收到新消息且当前不在收件箱页面时累加未读数。
-    private func incrementUnseenMessage() {
-        guard navigationController?.topViewController.map({
-            ($0 as? DriveListViewController)?.isReceivedFolder != true
-        }) ?? true else { return }
-        let previous: Int = environment.keyValueStore.value(forKey: Self.unseenKey) ?? 0
-        environment.keyValueStore.set(previous + 1, forKey: Self.unseenKey)
     }
 
     /**
@@ -330,18 +310,13 @@ final class DriveListViewController: UIViewController {
             forName: .stolnkTextRecordsDidChange, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.isInboxTextMode else { return }
-                self.applySnapshot()
-            }
-        }
-        guard isRoot else { return }
-        receivedTextObserver = NotificationCenter.default.addObserver(
-            forName: .stolnkDidReceiveText, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
                 guard let self else { return }
-                self.incrementUnseenMessage()
-                self.updateReceivedBadge()
+                if self.isInboxTextMode {
+                    self.applySnapshot()
+                }
+                if self.isRoot {
+                    self.updateReceivedBadge()
+                }
             }
         }
     }
@@ -805,10 +780,10 @@ final class DriveListViewController: UIViewController {
         ])
     }
 
-    /// 未查看的新收到消息数。
+    /// 未读消息数（点开查看后才变为已读）。
     private func updateReceivedBadge() {
         guard isRoot else { return }
-        let unseen: Int = environment.keyValueStore.value(forKey: Self.unseenKey) ?? 0
+        let unseen = environment.stolnk.unreadMessageCount
         receivedBadge.text = unseen > 99 ? "99+" : " \(unseen) "
         receivedBadge.isHidden = unseen == 0 || receivedButton.isHidden
         receivedButton.accessibilityValue = unseen > 0 ? String(unseen) : nil

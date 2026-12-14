@@ -33,6 +33,9 @@ final class TextViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        if !record.sent && !record.isRead {
+            environment.stolnk.markTextRecordRead(id: record.id)
+        }
         title = record.sent
             ? R.Strings.textSentTitle.localizedString()
             : R.Strings.textReceivedTitle.localizedString()

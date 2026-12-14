@@ -17,6 +17,39 @@ nonisolated struct TextRecord: Codable, Identifiable, Hashable, Sendable {
     /// 发送目标（短地址，如 `maya`）；收到的文本没有发件地址，为 nil。
     let counterpart: String?
     let date: Date
+    /// 收到的消息默认未读（`false`），点开查看后变为 `true`；发出的记录默认 `true`。
+    var isRead: Bool
+
+    init(
+        id: UUID,
+        text: String,
+        sent: Bool,
+        counterpart: String?,
+        date: Date,
+        isRead: Bool? = nil
+    ) {
+        self.id = id
+        self.text = text
+        self.sent = sent
+        self.counterpart = counterpart
+        self.date = date
+        self.isRead = isRead ?? sent
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, text, sent, counterpart, date, isRead
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        text = try c.decode(String.self, forKey: .text)
+        sent = try c.decode(Bool.self, forKey: .sent)
+        counterpart = try c.decodeIfPresent(String.self, forKey: .counterpart)
+        date = try c.decode(Date.self, forKey: .date)
+        // 旧版本落盘的数据没有 isRead 字段，默认按已读处理，避免升级后历史消息全部变未读。
+        isRead = try c.decodeIfPresent(Bool.self, forKey: .isRead) ?? true
+    }
 }
 
 /// 文本发送的错误。文案与服务端无关的都在本地，服务端错误原样透出。
@@ -92,8 +125,21 @@ final class TextTransferStore {
         save()
     }
 
+    var unreadCount: Int {
+        records.reduce(0) { $0 + ((!$1.sent && !$1.isRead) ? 1 : 0) }
+    }
+
     func record(id: UUID) -> TextRecord? {
         records.first { $0.id == id }
+    }
+
+    @discardableResult
+    func markRead(id: UUID) -> Bool {
+        guard let index = records.firstIndex(where: { $0.id == id }),
+              !records[index].isRead else { return false }
+        records[index].isRead = true
+        save()
+        return true
     }
 
     func delete(id: UUID) {

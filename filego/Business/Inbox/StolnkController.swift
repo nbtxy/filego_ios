@@ -574,8 +574,23 @@ final class StolnkController {
         // 发送成功不发通知——macOS 端已经去掉了发送提示。历史页自己会刷新。
     }
 
+    var unreadMessageCount: Int {
+        textStore.unreadCount
+    }
+
     func textRecord(id: UUID) -> TextRecord? {
         textRecords.first { $0.id == id }
+    }
+
+    func markTextRecordRead(id: UUID) {
+        guard textStore.markRead(id: id) else { return }
+        textRecords = textStore.records
+        NotificationCenter.default.post(
+            name: .stolnkTextRecordsDidChange,
+            object: self,
+            userInfo: ["recordID": id.uuidString]
+        )
+        NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
     }
 
     func deleteTextRecord(id: UUID) {
