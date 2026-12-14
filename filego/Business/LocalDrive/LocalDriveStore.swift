@@ -585,7 +585,6 @@ final class LocalDriveStore {
         var index = readTrashIndex()
         index.removeValue(forKey: item.storageName)
         writeTrashIndex(index)
-        if node.isFolder { onDirectoriesChanged?() }
     }
 
     /// 清空。索引整份丢掉，不逐条删——反正对账时磁盘说了算。
