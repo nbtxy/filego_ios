@@ -96,6 +96,13 @@ final class TextTransferStore {
         records.first { $0.id == id }
     }
 
+    func delete(id: UUID) {
+        let before = records.count
+        records.removeAll { $0.id == id }
+        guard records.count != before else { return }
+        save()
+    }
+
     private func save() {
         guard let data = try? JSONEncoder().encode(records) else { return }
         defaults.set(data, forKey: Self.defaultsKey)

@@ -578,6 +578,17 @@ final class StolnkController {
         textRecords.first { $0.id == id }
     }
 
+    func deleteTextRecord(id: UUID) {
+        textStore.delete(id: id)
+        textRecords = textStore.records
+        NotificationCenter.default.post(
+            name: .stolnkTextRecordsDidChange,
+            object: self,
+            userInfo: ["recordID": id.uuidString]
+        )
+        NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
+    }
+
     private func appendTextRecord(_ record: TextRecord) {
         textStore.add(record)
         textRecords = textStore.records

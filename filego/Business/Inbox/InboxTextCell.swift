@@ -11,6 +11,7 @@ final class InboxTextCell: UICollectionViewCell {
     private let card = MaterialView(surface: .paper, elevation: .card)
     private let iconBox = UIView()
     private let icon = UIImageView()
+    private let moreButton = UIButton(type: .system)
     private let previewLabel = UILabel()
     private let timeLabel = UILabel()
 
@@ -35,6 +36,17 @@ final class InboxTextCell: UICollectionViewCell {
         icon.translatesAutoresizingMaskIntoConstraints = false
         iconBox.addSubview(icon)
 
+        moreButton.setImage(
+            UIImage(
+                systemName: "ellipsis",
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+            ),
+            for: .normal
+        )
+        moreButton.tintColor = AppColor.textSecondary
+        moreButton.showsMenuAsPrimaryAction = true
+        moreButton.translatesAutoresizingMaskIntoConstraints = false
+
         previewLabel.font = .preferredFont(forTextStyle: .subheadline)
         previewLabel.adjustsFontForContentSizeCategory = true
         previewLabel.textColor = AppColor.textPrimary
@@ -52,6 +64,7 @@ final class InboxTextCell: UICollectionViewCell {
         timeLabel.translatesAutoresizingMaskIntoConstraints = false
 
         card.addSubview(iconBox)
+        card.addSubview(moreButton)
         card.addSubview(previewLabel)
         card.addSubview(timeLabel)
 
@@ -64,6 +77,11 @@ final class InboxTextCell: UICollectionViewCell {
             icon.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
+
+            moreButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -2),
+            moreButton.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
+            moreButton.widthAnchor.constraint(equalToConstant: 44),
+            moreButton.heightAnchor.constraint(equalToConstant: 44),
 
             previewLabel.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
             previewLabel.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
@@ -78,17 +96,19 @@ final class InboxTextCell: UICollectionViewCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(with record: TextRecord) {
+    func configure(with record: TextRecord, menu: UIMenu) {
         let text = record.text.trimmingCharacters(in: .whitespacesAndNewlines)
         previewLabel.text = text.isEmpty
             ? R.Strings.historyTextLabel.localizedString()
             : text
         timeLabel.text = record.date.formatted(date: .abbreviated, time: .shortened)
+        moreButton.menu = menu
     }
 
     override func prepareForReuse() {
         super.prepareForReuse()
         previewLabel.text = nil
         timeLabel.text = nil
+        moreButton.menu = nil
     }
 }

@@ -15,8 +15,8 @@ final class DriveListViewController: UIViewController {
     private let breadcrumbBar = BreadcrumbBar()
     private let emptyView = PaperEmptyStateView(title: R.Strings.driveEmpty.localizedString())
     private let addFolderButton = PaperButton.primary()
-    /// 左下角、与 `+` 对称的接收文件夹入口。只在根目录显示。
-    private let receivedButton = PaperButton.primary()
+    /// 左下角、与 `+` 对称的浅色消息收件箱入口。只在根目录显示。
+    private let receivedButton = PaperButton.secondary()
     private let receivedBadge = UILabel()
     private let fileActivityIndicator = UIActivityIndicatorView(style: .medium)
     private let activityBackdrop = UIView()
@@ -66,71 +66,23 @@ final class DriveListViewController: UIViewController {
     /// 当前宫格布局是按多宽的窗口算的；窗口尺寸变了要重建（Duo 横竖屏/分屏）。
     private var lastGridWidth: CGFloat = 0
 
-    // MARK: - 收件箱（收到的内容）
+    // MARK: - 收件箱（收到的消息）
 
-    /// 收件箱顶部的页签。文件与文本共用同一个网格，靠它切换数据源。
-    private enum InboxTab: Int {
-        case files
-        case texts
-    }
-
-    private var inboxTab: InboxTab = .files {
-        didSet { inboxTabControl.selectedSegmentIndex = inboxTab.rawValue }
-    }
-    private let inboxTabWrapper = UIView()
-    private let inboxTabControl = UISegmentedControl(items: [
-        R.Strings.tabFiles.localizedString(),
-        R.Strings.historyTextLabel.localizedString(),
-    ])
-    private static let inboxTabBarHeight: CGFloat = 48
     private var textRecordsObserver: (any NSObjectProtocol)?
+    private var receivedTextObserver: (any NSObjectProtocol)?
 
-    /// 只在收件箱的「文本」页签里成立。
-    private var isInboxTextMode: Bool { isReceivedFolder && inboxTab == .texts }
+    /// 收件箱仅展示收到的消息（文本）。
+    private var isInboxTextMode: Bool { isReceivedFolder }
     private var inboxTitle: String { R.Strings.driveReceivedContentTitle.localizedString() }
 
-    /// 收件文件夹里每个文件的收到时间。收件时间不在文件系统里（落盘用的是文件自己的
-    /// 修改时间），只能从 `StolnkController.recent` 的 `LandedFile.receivedAt` 取。
-    /// 键是绝对路径，和 `DriveNode.id` 的相对路径区分开。
-    private var inboxReceivedDates: [String: Date] {
-        var dates: [String: Date] = [:]
-        for file in environment.stolnk.recent {
-            dates[file.fileURL.standardizedFileURL.path] = file.receivedAt
-        }
-        return dates
-    }
-
-    private func receivedAt(for node: DriveNode, dates: [String: Date]) -> Date {
-        // `recent` 只保留最近的落地记录（也可能被「清空历史」清掉），
-        // 查不到就退回文件的修改时间——收到后没被改过的话两者相等。
-        dates[environment.drive.url(for: node.id).standardizedFileURL.path] ?? node.updatedAt
-    }
-
     private var visibleNodes: [DriveNode] {
+        guard !isReceivedFolder else { return [] }
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isReceivedFolder else {
-            return query.isEmpty ? viewModel.nodes : searchResults
-        }
-        // 虚拟收件箱：从核心的最近落地记录构造（跨根目录与所有子目录），按收到时间倒序。
-        var seen = Set<String>()
-        var items: [(DriveNode, Date)] = []
-        for file in environment.stolnk.recent {
-            guard FileManager.default.fileExists(atPath: file.fileURL.path),
-                  let id = environment.drive.id(for: file.fileURL),
-                  !id.isEmpty,
-                  seen.insert(id).inserted,
-                  let node = environment.drive.node(at: id) else { continue }
-            if !query.isEmpty && !node.name.localizedCaseInsensitiveContains(query) { continue }
-            items.append((node, file.receivedAt))
-        }
-        return items.sorted { lhs, rhs in
-            if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
-            return lhs.0.name.localizedStandardCompare(rhs.0.name) == .orderedAscending
-        }.map(\.0)
+        return query.isEmpty ? viewModel.nodes : searchResults
     }
 
     private var selectableNodes: [DriveNode] {
-        // 文本页签不参与文件多选：批量操作只对看得见的文件成立。
+        // 收件箱仅展示消息，不参与文件多选。
         guard !isInboxTextMode else { return [] }
         return visibleNodes.filter { !LocalDriveStore.isReceived($0.id) }
     }
@@ -139,7 +91,7 @@ final class DriveListViewController: UIViewController {
         selectableNodes.filter { selectedNodeIDs.contains($0.id) }
     }
 
-    /// 收件箱「文本」页签里的记录：只显示收到的（`sent == false`），最新的在前。
+    /// 收件箱里的消息记录：只显示收到的（`sent == false`），最新的在前。
     private var receivedTextRecords: [TextRecord] {
         environment.stolnk.textRecords
             .filter { !$0.sent }
@@ -160,16 +112,13 @@ final class DriveListViewController: UIViewController {
     private static let incomingPrefix = "/incoming/"
     /// 密码匹配出的隐藏文件前缀，仅在搜索态出现。
     private static let hiddenPrefix = "/hidden/"
-    /// 收件箱文本记录的 item id 前缀。
+    /// 收件箱消息记录的 item id 前缀。
     private static let textPrefix = "/text/"
 
     /// 本文件夹里正在路上的文件。搜索态不显示：搜的是已经在盘上的东西。
     private var visibleIncoming: [IncomingTransfer] {
         guard searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
         guard !isInboxTextMode else { return [] }
-        if isReceivedFolder {
-            return Array(environment.stolnk.incoming.values)
-        }
         return environment.stolnk.incoming(in: environment.drive.url(for: folderId))
     }
 
@@ -244,6 +193,9 @@ final class DriveListViewController: UIViewController {
         if let textRecordsObserver {
             NotificationCenter.default.removeObserver(textRecordsObserver)
         }
+        if let receivedTextObserver {
+            NotificationCenter.default.removeObserver(receivedTextObserver)
+        }
     }
 
     override func viewDidLoad() {
@@ -251,7 +203,7 @@ final class DriveListViewController: UIViewController {
         title = isReceivedFolder ? inboxTitle : folderName
         view.backgroundColor = AppColor.background
         configureNavigation()
-        configureInboxTabBar()
+        updateSearchPlaceholder()
         configureCollectionView()
         configureBreadcrumbs()
         configureAddFolderButton()
@@ -286,12 +238,10 @@ final class DriveListViewController: UIViewController {
             forName: .stolnkDidLandFiles,
             object: nil,
             queue: .main
-        ) { [weak self] note in
+        ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if self.isRoot { self.countUnseen(note) }
                 self.reload()
-                self.updateReceivedBadge()
             }
         }
         /*
@@ -309,7 +259,6 @@ final class DriveListViewController: UIViewController {
                     .filter { $0.hasPrefix(Self.incomingPrefix) })
                 let now = Set(self.visibleIncoming.map { Self.incomingPrefix + $0.fileID })
                 if shown.isSubset(of: now) { self.applySnapshot() } else { self.reload() }
-                self.updateReceivedBadge()
             }
         }
         workspaceObserver = NotificationCenter.default.addObserver(
@@ -323,14 +272,13 @@ final class DriveListViewController: UIViewController {
         }
     }
 
-    /// 只有根目录那一份计数：每个页面都数一遍会重复累加。
-    private func countUnseen(_ note: Notification) {
-        guard let files = note.userInfo?["files"] as? [LandedFile], !files.isEmpty else { return }
+    /// 只有根目录那一份计数：收到新消息且当前不在收件箱页面时累加未读数。
+    private func incrementUnseenMessage() {
         guard navigationController?.topViewController.map({
             ($0 as? DriveListViewController)?.isReceivedFolder != true
         }) ?? true else { return }
         let previous: Int = environment.keyValueStore.value(forKey: Self.unseenKey) ?? 0
-        environment.keyValueStore.set(previous + files.count, forKey: Self.unseenKey)
+        environment.keyValueStore.set(previous + 1, forKey: Self.unseenKey)
     }
 
     /**
@@ -343,13 +291,8 @@ final class DriveListViewController: UIViewController {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.isReceivedFolder, !self.isSearching, !self.isSelecting else { return }
-                // 文本记录也会触发 state 通知（`appendTextRecord` 补发的那一发），
-                // 文本页签要跟着重画；文件页签只关心导航栏上的地址状态。
-                if self.inboxTab == .texts {
-                    self.applySnapshot()
-                } else {
-                    self.configureNavigation()
-                }
+                self.applySnapshot()
+                self.configureNavigation()
             }
         }
         guard isRoot else { return }
@@ -389,6 +332,16 @@ final class DriveListViewController: UIViewController {
             MainActor.assumeIsolated {
                 guard let self, self.isInboxTextMode else { return }
                 self.applySnapshot()
+            }
+        }
+        guard isRoot else { return }
+        receivedTextObserver = NotificationCenter.default.addObserver(
+            forName: .stolnkDidReceiveText, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.incrementUnseenMessage()
+                self.updateReceivedBadge()
             }
         }
     }
@@ -493,13 +446,7 @@ final class DriveListViewController: UIViewController {
         )
         searchButton.accessibilityLabel = R.Strings.driveSearch.localizedString()
         var rightItems: [UIBarButtonItem] = []
-        if isReceivedFolder {
-            // 收件箱没有「视图方式 / 排序」：页签固定宫格、时间倒序。
-            // 只把「选择」留下来，批量分享/删除仍然可用。
-            if inboxTab == .files, !selectableNodes.isEmpty {
-                rightItems.append(inboxSelectButton())
-            }
-        } else {
+        if !isReceivedFolder {
             let displayOptionsButton = UIBarButtonItem(
                 title: nil,
                 image: UIImage(systemName: "slider.horizontal.3"),
@@ -522,81 +469,6 @@ final class DriveListViewController: UIViewController {
             rightItems.append(addressButton)
         }
         navigationItem.rightBarButtonItems = rightItems
-    }
-
-    /// 收件箱的「选择」入口。其余显示/排序项在这个页面不存在。
-    private func inboxSelectButton() -> UIBarButtonItem {
-        let select = UIAction(
-            title: R.Strings.driveSelect.localizedString(),
-            image: UIImage(systemName: "checkmark.circle")
-        ) { [weak self] _ in self?.enterSelectionMode(initialID: nil) }
-        let item = UIBarButtonItem(
-            image: UIImage(systemName: "checkmark.circle"),
-            primaryAction: nil,
-            menu: UIMenu(children: [select])
-        )
-        item.accessibilityLabel = R.Strings.driveSelect.localizedString()
-        return item
-    }
-
-    // MARK: - 收件箱页签
-
-    /// 收件箱顶部固定的「文件 / 文本」页签。放在导航栏下面，不随内容滚动。
-    private func configureInboxTabBar() {
-        guard isReceivedFolder else { return }
-
-        inboxTabControl.selectedSegmentIndex = inboxTab.rawValue
-        inboxTabControl.selectedSegmentTintColor = AppColor.ink
-        inboxTabControl.setTitleTextAttributes(
-            [.foregroundColor: AppColor.white, .font: AppTypography.button],
-            for: .selected
-        )
-        inboxTabControl.setTitleTextAttributes(
-            [.foregroundColor: AppColor.textPrimary, .font: AppTypography.button],
-            for: .normal
-        )
-        inboxTabControl.addTarget(self, action: #selector(inboxTabChanged), for: .valueChanged)
-        inboxTabControl.translatesAutoresizingMaskIntoConstraints = false
-        inboxTabControl.accessibilityLabel = inboxTitle
-
-        inboxTabWrapper.backgroundColor = AppColor.background
-        inboxTabWrapper.translatesAutoresizingMaskIntoConstraints = false
-        inboxTabWrapper.addSubview(inboxTabControl)
-        view.addSubview(inboxTabWrapper)
-
-        NSLayoutConstraint.activate([
-            inboxTabWrapper.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            inboxTabWrapper.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            inboxTabWrapper.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            inboxTabWrapper.heightAnchor.constraint(equalToConstant: Self.inboxTabBarHeight),
-            inboxTabControl.leadingAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20),
-            inboxTabControl.trailingAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20),
-            inboxTabControl.centerYAnchor.constraint(equalTo: inboxTabWrapper.centerYAnchor)
-        ])
-        updateSearchPlaceholder()
-    }
-
-    @objc private func inboxTabChanged() {
-        guard isReceivedFolder,
-              let tab = InboxTab(rawValue: inboxTabControl.selectedSegmentIndex),
-              tab != inboxTab else { return }
-
-        if isSelecting { exitSelectionMode() }
-        inboxTab = tab
-        updateSearchPlaceholder()
-        HapticManager.selection()
-
-        // 上一个页签的搜索命中不能带到另一个页签里；还停在搜索态就按新页签重跑。
-        searchResults = []
-        hiddenSearchResults = []
-        isSearchLoading = false
-        if isSearching {
-            scheduleSearch(for: searchBar.text ?? "")
-        }
-        collectionView.setCollectionViewLayout(makeLayout(), animated: false)
-        applySnapshot()
     }
 
     private func updateSearchPlaceholder() {
@@ -758,13 +630,8 @@ final class DriveListViewController: UIViewController {
         longPress.minimumPressDuration = 0.4
         collectionView.addGestureRecognizer(longPress)
         view.addSubview(collectionView)
-        // 收件箱顶部的页签占一条固定高度的带子；普通目录则是面包屑（36）或根目录（0）。
-        let topInset: CGFloat
-        if isReceivedFolder {
-            topInset = Self.inboxTabBarHeight
-        } else {
-            topInset = folderId == rootId ? 0 : 36
-        }
+        // 普通子目录顶部是面包屑（36）；根目录与收件箱均不需要顶部占位。
+        let topInset: CGFloat = (isReceivedFolder || folderId == rootId) ? 0 : 36
         let topConstraint = collectionView.topAnchor.constraint(
             equalTo: view.safeAreaLayoutGuide.topAnchor,
             constant: topInset
@@ -792,7 +659,7 @@ final class DriveListViewController: UIViewController {
                       let cell = collectionView.dequeueReusableCell(
                         withReuseIdentifier: "text", for: indexPath
                       ) as? InboxTextCell else { return nil }
-                cell.configure(with: record)
+                cell.configure(with: record, menu: textActions(for: record))
                 return cell
             }
             if id.hasPrefix(Self.incomingPrefix) {
@@ -896,17 +763,17 @@ final class DriveListViewController: UIViewController {
     }
 
     /**
-     左下角的接收文件夹入口，和右下角的 `+` 镜像：同一个 `PaperButton.primary()`、同样
+     左下角的消息收件箱入口，和右下角的 `+` 镜像：浅色 `PaperButton.secondary()`、同样
      56×56 的胶囊、同样离安全区 20。只在根目录出现；搜索时和 `+` 一起收起。
      */
     private func configureReceivedButton() {
         var configuration = receivedButton.configuration ?? .plain()
         configuration.contentInsets = .zero
         configuration.image = UIImage(
-            systemName: "tray.and.arrow.down",
+            systemName: "text.bubble",
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
         )
-        configuration.baseForegroundColor = AppColor.lime
+        configuration.baseForegroundColor = AppColor.ink
         receivedButton.configuration = configuration
         receivedButton.cornerRadius = AppRadius.capsule
         receivedButton.accessibilityLabel = R.Strings.driveReceivedTitle.localizedString()
@@ -938,15 +805,13 @@ final class DriveListViewController: UIViewController {
         ])
     }
 
-    /// 在途的 + 落地后还没看过的。
+    /// 未查看的新收到消息数。
     private func updateReceivedBadge() {
         guard isRoot else { return }
-        let inFlight = environment.stolnk.incoming.count
         let unseen: Int = environment.keyValueStore.value(forKey: Self.unseenKey) ?? 0
-        let total = inFlight + unseen
-        receivedBadge.text = total > 99 ? "99+" : " \(total) "
-        receivedBadge.isHidden = total == 0 || receivedButton.isHidden
-        receivedButton.accessibilityValue = total > 0 ? String(total) : nil
+        receivedBadge.text = unseen > 99 ? "99+" : " \(unseen) "
+        receivedBadge.isHidden = unseen == 0 || receivedButton.isHidden
+        receivedButton.accessibilityValue = unseen > 0 ? String(unseen) : nil
     }
 
     private func openReceived() {
@@ -1325,7 +1190,7 @@ final class DriveListViewController: UIViewController {
         }
     }
 
-    /// 收件箱的两个页签各有一句「还没收到东西」，普通目录沿用原来的空态。
+    /// 收件箱展示空消息态，普通目录沿用原来的空态。
     private func updateEmptyState() {
         if isInboxTextMode {
             if searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1349,15 +1214,7 @@ final class DriveListViewController: UIViewController {
             )
             return
         }
-        if isReceivedFolder {
-            emptyView.update(
-                symbol: "tray",
-                title: R.Strings.driveReceivedFilesEmpty.localizedString(),
-                body: R.Strings.driveReceivedFilesEmptyHint.localizedString()
-            )
-        } else {
-            emptyView.update(symbol: "folder", title: R.Strings.driveEmpty.localizedString())
-        }
+        emptyView.update(symbol: "folder", title: R.Strings.driveEmpty.localizedString())
     }
 
     private func applySnapshot() {
@@ -1642,12 +1499,39 @@ final class DriveListViewController: UIViewController {
         }
     }
 
+    private func textActions(for record: TextRecord) -> UIMenu {
+        let copy = UIAction(
+            title: R.Strings.textCopy.localizedString(),
+            image: UIImage(systemName: "doc.on.doc")
+        ) { [weak self] _ in
+            UIPasteboard.general.string = record.text
+            HapticManager.selection()
+            self?.presentToast(R.Strings.textCopied.localizedString())
+        }
+        let delete = UIAction(
+            title: R.Strings.shareDelete.localizedString(),
+            image: UIImage(systemName: "trash"),
+            attributes: .destructive
+        ) { [weak self] _ in
+            self?.deleteTextRecord(record)
+        }
+        return UIMenu(children: [
+            UIMenu(options: .displayInline, children: [copy]),
+            UIMenu(options: .displayInline, children: [delete])
+        ])
+    }
+
+    private func deleteTextRecord(_ record: TextRecord) {
+        HapticManager.impact(.light)
+        environment.stolnk.deleteTextRecord(id: record.id)
+    }
+
     private func actions(for node: DriveNode) -> UIMenu {
         // 接收文件夹只在搜索结果里露面。它绑着唯一的收件地址，改名、移动、删除都不给。
         if LocalDriveStore.isReceived(node.id) {
             return UIMenu(children: [UIAction(
                 title: R.Strings.driveReceivedTitle.localizedString(),
-                image: UIImage(systemName: "tray.and.arrow.down")
+                image: UIImage(systemName: "text.bubble")
             ) { [weak self] _ in self?.openReceived() }])
         }
         let rename = UIAction(
