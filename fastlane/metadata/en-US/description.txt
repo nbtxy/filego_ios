@@ -1,18 +1,19 @@
-Stolnk turns your iPhone into a private inbox. Pick a name and get your own permanent address, yourname.stolnk.com. Anyone can open it in a browser and send you files — no app to install, no account required.
+Stolnk turns your iPhone into a private workspace and encrypted inbox. Pick a name and get your own permanent address, yourname.stolnk.com. Anyone can open it in a browser and send you original files or text messages — no app to install, no account required.
 
 RECEIVE & SEND ACROSS EVERY DEVICE
-• Every file is end-to-end encrypted before it leaves the sender, and only the receiving device holds the decryption key
-• Files land straight in your Received folder with live transfer progress; offline files wait safely in the cloud and open straight into Inbox when you tap the notification
-• Send files and folders directly from your iPhone to any Stolnk subdomain or your linked Mac, Windows, Android, Linux, and iOS devices (automatic encrypted LAN direct transfer on the same Wi-Fi)
-• Pause your address anytime, or show it as a QR code for effortless in-person transfers
+• Every file and message is end-to-end encrypted before leaving the sender, and only the receiving device holds the decryption key
+• Received files land directly in your workspace root (or the target subfolder chosen by your AI/CLI) with live progress and one-tap cancel; offline files wait safely in the cloud until you return
+• Dedicated Messages inbox for encrypted text snippets, links, and commands — with per-message unread badges (cleared only after opening) and quick copy or delete
+• Send files, folders, and text directly to any Stolnk address or linked Mac, Windows, Android, Linux, and iOS devices, with automatic encrypted LAN direct discovery on the same Wi-Fi
+• Pause your address anytime, or show a QR code for effortless in-person transfers
 
-AI OUTPUT, RENDERED NATIVELY ON IPHONE
-• Send AI-generated HTML reports, dashboards, or Markdown notes from your computer to your receive address and read them straight on your phone
-• HTML renders as a live interactive page and Markdown is cleanly typeset with headings, tables, checklists, and syntax highlighting — never raw source code
+AI WORKSPACE & NATIVE PREVIEW ON IPHONE
+• Send AI-generated HTML reports, interactive charts, or Markdown notes from your computer to your iPhone and read them natively — never raw source code
+• Same-account devices can optionally sync an end-to-end encrypted directory tree so AI coding agents can land files into exact subfolders and organize folders online (deletion excluded by design, controlled by local toggles)
 • No zip, no cable, no emailing yourself
 
 DOWNLOAD LINKS (MEMBERSHIP)
-• Share any file as a download link that works in any browser
+• Share any file as a public download link that works in any browser
 • Choose expiration up to 30 days, download limits, and optional password protection
 • Pause, revoke, or delete links at any time
 
@@ -24,7 +25,7 @@ YOUR FILES, ON YOUR PHONE
 • Deleted items stay in Trash for 30 days, with a clear breakdown of local storage
 
 PRIVACY & MULTI-DEVICE SYNC
-No sign-in is required to receive files — your device identity is protected by a local cryptographic key pair. Optionally sign in with an email verification code to sync membership and linked devices (with online status) across iPhone, Mac, Windows, Android, and Linux. No ads, no tracking, no analytics SDKs, and you can delete your device anytime inside the app.
+No sign-in is required to receive files — your device identity is protected by a local cryptographic key pair. Optionally sign in with an email verification code to sync membership, linked devices, and encrypted workspace trees across iPhone, Mac, Windows, Android, and Linux. No ads, no tracking, no analytics SDKs, and you can delete your device anytime inside the app.
 
 FREE, WITH OPTIONAL MEMBERSHIP
 Stolnk is free to download, and every iPhone gets a permanent custom subdomain (yourname.stolnk.com) that you can change anytime. Optional membership unlocks download links, password protection, up to 7-day offline cloud retention, files up to 20 GB each, and 300 GB of monthly relay — synced across all devices under your email account.

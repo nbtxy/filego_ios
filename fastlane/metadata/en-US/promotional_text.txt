@@ -1,1 +1,1 @@
-All-new 1.2 engine! Receive files via your permanent link, read AI HTML & Markdown natively and transfer fast over LAN.
+One permanent link to receive original files & encrypted messages. Native AI HTML/Markdown preview, folder-aware AI delivery, and zero-quota LAN direct transfer.

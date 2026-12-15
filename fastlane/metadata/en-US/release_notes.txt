@@ -1,5 +1,6 @@
-• All-new 1.2 unified core engine: faster, rock-solid transfers with consistent experience across iOS, macOS, Windows, Android, and Linux
-• Live receiving progress: track incoming transfer progress bars and received bytes right inside your Received folder
-• Smarter notifications: tap push notifications to jump straight into your Inbox; when the app is open on another screen, a quick alert lets you open Inbox with one tap
-• Faster automatic LAN direct transfer on the same Wi-Fi
-• Stability improvements and UI polish
+• Dedicated Messages inbox: the bottom-left inbox now focuses purely on encrypted text messages, with a light message icon, per-message unread badges (cleared only after you open a message), and a quick menu to copy or delete messages
+• Unified workspace root: received files now land directly in your workspace root (or the exact subfolder chosen by your AI/CLI), with instant live list refresh
+• AI workspace directory sync & remote organization: optional end-to-end encrypted toggles for same-account directory tree sharing, automatic subfolder creation, and online rename/move organization (deletion excluded by design)
+• Same-LAN device discovery: spot nearby devices on your Wi-Fi for faster direct transfers
+• Cancel in-flight receives & recent sent history on the Send screen
+• Improved stability and engine callback reliability
