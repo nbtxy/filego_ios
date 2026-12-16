@@ -159,6 +159,9 @@ final class TextViewController: UIViewController {
             let target = environment.stolnk.shortAddress(counterpart)
             return "\(R.Strings.textSentTo.formatted(target)) · \(when)"
         }
+        if !record.sent, let fromPhrase = record.fromSenderPhrase() {
+            return "\(fromPhrase) · \(when)"
+        }
         return when
     }
 

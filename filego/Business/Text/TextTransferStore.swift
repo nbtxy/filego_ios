@@ -1,4 +1,5 @@
 import Foundation
+import StolnkCore
 
 /**
  一条文本记录：发出去的一段文本，或收到的一段文本。
@@ -14,8 +15,10 @@ nonisolated struct TextRecord: Codable, Identifiable, Hashable, Sendable {
     let text: String
     /// `true` 是发出去的；`false` 是收到的。
     let sent: Bool
-    /// 发送目标（短地址，如 `maya`）；收到的文本没有发件地址，为 nil。
+    /// 发出时为目标短地址（如 `maya`）；收到时为发送者设备名（如 `macbook`），匿名来源为 nil。
     let counterpart: String?
+    /// 收到时的发送来源类型：`device` / `web` / `curl`，发出或旧记录为 nil。
+    let senderVia: String?
     let date: Date
     /// 收到的消息默认未读（`false`），点开查看后变为 `true`；发出的记录默认 `true`。
     var isRead: Bool
@@ -25,6 +28,7 @@ nonisolated struct TextRecord: Codable, Identifiable, Hashable, Sendable {
         text: String,
         sent: Bool,
         counterpart: String?,
+        senderVia: String? = nil,
         date: Date,
         isRead: Bool? = nil
     ) {
@@ -32,12 +36,13 @@ nonisolated struct TextRecord: Codable, Identifiable, Hashable, Sendable {
         self.text = text
         self.sent = sent
         self.counterpart = counterpart
+        self.senderVia = senderVia
         self.date = date
         self.isRead = isRead ?? sent
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, text, sent, counterpart, date, isRead
+        case id, text, sent, counterpart, senderVia, date, isRead
     }
 
     init(from decoder: Decoder) throws {
@@ -46,9 +51,20 @@ nonisolated struct TextRecord: Codable, Identifiable, Hashable, Sendable {
         text = try c.decode(String.self, forKey: .text)
         sent = try c.decode(Bool.self, forKey: .sent)
         counterpart = try c.decodeIfPresent(String.self, forKey: .counterpart)
+        senderVia = try c.decodeIfPresent(String.self, forKey: .senderVia)
         date = try c.decode(Date.self, forKey: .date)
         // 旧版本落盘的数据没有 isRead 字段，默认按已读处理，避免升级后历史消息全部变未读。
         isRead = try c.decodeIfPresent(Bool.self, forKey: .isRead) ?? true
+    }
+
+    func senderLabel() -> String? {
+        guard !sent else { return nil }
+        return SenderSource(senderName: counterpart, senderVia: senderVia)?.localizedLabel
+    }
+
+    func fromSenderPhrase() -> String? {
+        guard !sent else { return nil }
+        return SenderSource(senderName: counterpart, senderVia: senderVia)?.localizedFromPhrase
     }
 }
 

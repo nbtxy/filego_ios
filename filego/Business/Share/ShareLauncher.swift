@@ -99,7 +99,6 @@ enum ShareLauncher {
         environment: AppEnvironment,
         files: [BatchShareViewController.File]
     ) {
-        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
         guard !files.isEmpty else { return }
         guard files.allSatisfy({ $0.size > 0 }) else {
             return alert(
@@ -151,7 +150,7 @@ enum ShareLauncher {
         ) { [weak presenter] urls in
             guard let presenter else { return }
             PaperToast.show(
-                isZh ? "已创建 \(urls.count) 条链接并复制" : "Created \(urls.count) links and copied them",
+                R.Strings.shareBatchCreatedCopied.formatted(urls.count),
                 in: presenter.view)
             HapticManager.notification(.success)
         }

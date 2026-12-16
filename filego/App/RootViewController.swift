@@ -99,15 +99,22 @@ final class RootViewController: UIViewController {
     }
 
     private func postLocalReceivedNotification(for files: [LandedFile]) {
-        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
         let content = UNMutableNotificationContent()
         if files.count == 1, let first = files.first {
-            content.title = isZh ? "收到新文件" : "File Received"
+            if let sender = first.senderLabel() {
+                content.title = R.Strings.receiveFileTitleFrom.formatted(sender)
+            } else {
+                content.title = R.Strings.receiveFileTitle.localizedString()
+            }
             content.body = first.name
         } else {
-            content.title = isZh ? "收到 \(files.count) 个新文件" : "Received \(files.count) Files"
+            if let sender = files.first?.senderLabel() {
+                content.title = R.Strings.receiveFilesTitleFrom.formatted(files.count, sender)
+            } else {
+                content.title = R.Strings.receiveFilesTitle.formatted(files.count)
+            }
             let firstName = files.first?.name ?? ""
-            content.body = isZh ? "\(firstName) 等 \(files.count) 个文件已保存到收件箱" : "\(firstName) and \(files.count - 1) more saved to Inbox"
+            content.body = R.Strings.receiveFilesBody.formatted(firstName, files.count)
         }
         content.sound = .default
         let request = UNNotificationRequest(
@@ -129,10 +136,12 @@ final class RootViewController: UIViewController {
     }
 
     private func presentTextDialog(for record: TextRecord) {
-        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
-        let title = isZh
-            ? R.Strings.textReceivedTitle.localizedString()
-            : R.Strings.textReceivedNotificationTitle.localizedString()
+        let title: String
+        if let sender = record.senderLabel() {
+            title = R.Strings.receiveTextTitleFrom.formatted(sender)
+        } else {
+            title = R.Strings.textReceivedNotificationTitle.localizedString()
+        }
         let preview = Self.textPreview(record.text)
 
         let alert = UIAlertController(title: title, message: preview, preferredStyle: .alert)
@@ -195,21 +204,28 @@ final class RootViewController: UIViewController {
     }
 
     private func presentReceivedDialog(for files: [LandedFile]) {
-        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
         let title: String
         let message: String
         if files.count == 1, let first = files.first {
-            title = isZh ? "收到新文件" : "File Received"
+            if let sender = first.senderLabel() {
+                title = R.Strings.receiveFileTitleFrom.formatted(sender)
+            } else {
+                title = R.Strings.receiveFileTitle.localizedString()
+            }
             message = first.name
         } else {
-            title = isZh ? "收到 \(files.count) 个新文件" : "Received \(files.count) Files"
+            if let sender = files.first?.senderLabel() {
+                title = R.Strings.receiveFilesTitleFrom.formatted(files.count, sender)
+            } else {
+                title = R.Strings.receiveFilesTitle.formatted(files.count)
+            }
             let firstName = files.first?.name ?? ""
-            message = isZh ? "\(firstName) 等 \(files.count) 个文件已保存到收件箱" : "\(firstName) and \(files.count - 1) more saved to Inbox"
+            message = R.Strings.receiveFilesBody.formatted(firstName, files.count)
         }
 
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: isZh ? "稍后" : "Later", style: .cancel))
-        alert.addAction(UIAlertAction(title: isZh ? "查看收件箱" : "Open Inbox", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: R.Strings.textLater.localizedString(), style: .cancel))
+        alert.addAction(UIAlertAction(title: R.Strings.receiveOpenInbox.localizedString(), style: .default) { [weak self] _ in
             self?.openReceivedFolder(animated: true)
         })
 

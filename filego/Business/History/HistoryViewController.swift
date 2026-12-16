@@ -255,15 +255,18 @@ final class HistoryViewController: UIViewController {
         }
 
         for file in stolnk.recent {
+            var parts: [String] = []
+            if let fromPhrase = file.fromSenderPhrase() {
+                parts.append(fromPhrase)
+            }
+            parts.append(ByteFormatting.storage(Int64(file.size)))
+            parts.append(timestamp(file.receivedAt))
             entries.append(HistoryEntry(
                 id: "received-\(file.id)",
                 kind: .receivedFile,
                 sent: false,
                 name: file.name,
-                detail: [
-                    ByteFormatting.storage(Int64(file.size)),
-                    timestamp(file.receivedAt),
-                ].joined(separator: " · "),
+                detail: parts.joined(separator: " · "),
                 date: file.receivedAt,
                 size: Int64(file.size),
                 fileURL: file.fileURL,
@@ -275,6 +278,8 @@ final class HistoryViewController: UIViewController {
             var parts = [R.Strings.historyTextLabel.localizedString()]
             if record.sent, let target = record.counterpart, !target.isEmpty {
                 parts.append(R.Strings.historySentTo.formatted(stolnk.shortAddress(target)))
+            } else if !record.sent, let fromPhrase = record.fromSenderPhrase() {
+                parts.append(fromPhrase)
             }
             parts.append(timestamp(record.date))
             let preview = snippet(record.text)

@@ -1,3 +1,4 @@
+import Darwin
 import UIKit
 import UserNotifications
 
@@ -13,6 +14,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        // libcurl (with CURLOPT_NOSIGNAL=1) and OpenSSL/WebSocket do not suppress SIGPIPE;
+        // iOS reclaims sockets while suspended in background, so resuming writes can raise SIGPIPE.
+        signal(SIGPIPE, SIG_IGN)
         AppLogger.info("Application did finish launching")
         // 要早于任何界面创建：UIAppearance 只对之后创建的视图生效。
         AppAppearance.install()

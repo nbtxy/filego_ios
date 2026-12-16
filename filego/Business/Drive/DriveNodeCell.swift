@@ -1,3 +1,4 @@
+import StolnkCore
 import UIKit
 
 /// 文件/文件夹的条目。一份 cell 兼两种形态：
@@ -300,17 +301,26 @@ final class DriveNodeCell: UICollectionViewCell {
         onCancelIncoming = onCancel
         cancelIncomingButton.isHidden = false
 
+        let progressText: String
         if transfer.isDirect {
-            detailLabel.text = R.Strings.driveIncomingDirect.formatted(
+            progressText = R.Strings.driveIncomingDirect.formatted(
                 ByteFormatting.storage(Int64(transfer.downloadedBytes ?? 0)),
                 ByteFormatting.storage(Int64(transfer.size)))
         } else if let downloaded = transfer.downloadedBytes {
-            detailLabel.text = R.Strings.driveIncomingReceiving.formatted(
+            progressText = R.Strings.driveIncomingReceiving.formatted(
                 ByteFormatting.storage(Int64(downloaded)),
                 ByteFormatting.storage(Int64(transfer.size)))
         } else {
-            detailLabel.text = R.Strings.driveIncomingUploading.formatted(
+            progressText = R.Strings.driveIncomingUploading.formatted(
                 Int64(transfer.uploadFraction * 100))
+        }
+        if let fromPhrase = SenderSource(
+            senderName: transfer.senderName,
+            senderVia: transfer.senderVia
+        )?.localizedFromPhrase {
+            detailLabel.text = "\(fromPhrase) · \(progressText)"
+        } else {
+            detailLabel.text = progressText
         }
 
         let isSameFile = incomingFileID == transfer.fileID

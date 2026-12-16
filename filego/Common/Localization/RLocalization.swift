@@ -1,4 +1,5 @@
 import Foundation
+import StolnkCore
 
 /// `nonisolated`：`NSLocalizedString` / `String(format:)` 本身线程安全，
 /// 而后台线程也要取文案（比如 Task.detached 里抛出的错误的 errorDescription）。
@@ -15,5 +16,29 @@ nonisolated extension String {
 
     var nilIfEmpty: String? {
         isEmpty ? nil : self
+    }
+}
+
+nonisolated extension SenderSource {
+    var localizedLabel: String {
+        switch self {
+        case .device(let name): name
+        case .web: R.Strings.senderWeb.localizedString()
+        case .curl: "curl"
+        }
+    }
+
+    var localizedFromPhrase: String {
+        R.Strings.senderFrom.formatted(localizedLabel)
+    }
+}
+
+nonisolated extension LandedFile {
+    func senderLabel() -> String? {
+        senderSource?.localizedLabel
+    }
+
+    func fromSenderPhrase() -> String? {
+        senderSource?.localizedFromPhrase
     }
 }

@@ -35,16 +35,15 @@ final class BatchShareViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
-        title = isZh ? "创建链接" : "Create Links"
+        title = R.Strings.shareBatchTitle.localizedString()
         view.backgroundColor = AppColor.background
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             title: R.Strings.commonCancel.localizedString(), style: .plain,
             target: self, action: #selector(cancel))
-        buildLayout(isZh: isZh)
+        buildLayout()
     }
 
-    private func buildLayout(isZh: Bool) {
+    private func buildLayout() {
         let scroll = UIScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
@@ -58,29 +57,29 @@ final class BatchShareViewController: UIViewController {
         let count = UILabel()
         count.font = .preferredFont(forTextStyle: .headline)
         count.numberOfLines = 0
-        count.text = isZh ? "\(files.count) 个文件" : "\(files.count) files"
+        count.text = R.Strings.shareBatchFileCount.formatted(files.count)
         stack.addArrangedSubview(count)
 
         ttlControl.selectedSegmentIndex = 1
         ttlControl.selectedSegmentTintColor = AppColor.ink
-        stack.addArrangedSubview(labeled(isZh ? "有效期" : "Expires", ttlControl))
+        stack.addArrangedSubview(labeled(R.Strings.shareBatchExpires.localizedString(), ttlControl))
 
-        downloadsField.placeholder = isZh ? "下载次数（留空不限）" : "Downloads (blank = unlimited)"
+        downloadsField.placeholder = R.Strings.shareBatchDownloadsPlaceholder.localizedString()
         downloadsField.keyboardType = .numberPad
         downloadsField.borderStyle = .roundedRect
         stack.addArrangedSubview(downloadsField)
 
-        passwordField.placeholder = isZh ? "访问密码（可选）" : "Password (optional)"
+        passwordField.placeholder = R.Strings.shareBatchPasswordPlaceholder.localizedString()
         passwordField.isSecureTextEntry = true
         passwordField.borderStyle = .roundedRect
         stack.addArrangedSubview(passwordField)
 
         progressLabel.font = .preferredFont(forTextStyle: .footnote)
         progressLabel.textColor = AppColor.textSecondary
-        progressLabel.text = isZh ? "设置会应用到所有链接" : "Settings apply to every link"
+        progressLabel.text = R.Strings.shareBatchHint.localizedString()
         stack.addArrangedSubview(progressLabel)
 
-        createButton.setTitle(isZh ? "创建链接并复制" : "Create & Copy Links", for: .normal)
+        createButton.setTitle(R.Strings.shareBatchCreateAndCopy.localizedString(), for: .normal)
         createButton.titleLabel?.font = .preferredFont(forTextStyle: .headline)
         createButton.backgroundColor = AppColor.ink
         createButton.setTitleColor(.white, for: .normal)

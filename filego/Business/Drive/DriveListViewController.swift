@@ -1048,11 +1048,10 @@ final class DriveListViewController: UIViewController {
     private func batchShare() {
         let nodes = selectedNodes.filter { !$0.isFolder }
         guard !nodes.isEmpty else { return }
-        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
         let sheet = UIAlertController(
-            title: isZh ? "分享文件" : "Share Files", message: nil, preferredStyle: .actionSheet)
+            title: R.Strings.driveShareFilesTitle.localizedString(), message: nil, preferredStyle: .actionSheet)
         sheet.addAction(UIAlertAction(
-            title: isZh ? "创建 Stolnk 链接" : "Create Stolnk Links", style: .default
+            title: R.Strings.driveShareFilesCreateLinks.localizedString(), style: .default
         ) { [weak self] _ in
             guard let self else { return }
             let files = nodes.map {
@@ -1064,7 +1063,7 @@ final class DriveListViewController: UIViewController {
             ShareLauncher.startBatch(from: self, environment: self.environment, files: files)
         })
         sheet.addAction(UIAlertAction(
-            title: isZh ? "系统分享" : "System Share", style: .default
+            title: R.Strings.driveShareFilesSystem.localizedString(), style: .default
         ) { [weak self] _ in
             guard let self else { return }
             let urls = nodes.map { self.viewModel.fileURL(for: $0) }

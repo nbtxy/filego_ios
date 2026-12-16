@@ -12,6 +12,7 @@ final class InboxTextCell: UICollectionViewCell {
     private let iconBox = UIView()
     private let icon = UIImageView()
     private let unreadDot = UIView()
+    private let senderLabel = UILabel()
     private let moreButton = UIButton(type: .system)
     private let previewLabel = UILabel()
     private let timeLabel = UILabel()
@@ -46,6 +47,13 @@ final class InboxTextCell: UICollectionViewCell {
         unreadDot.isHidden = true
         unreadDot.translatesAutoresizingMaskIntoConstraints = false
 
+        senderLabel.font = AppTypography.rowMeta
+        senderLabel.adjustsFontForContentSizeCategory = true
+        senderLabel.textColor = AppColor.textSecondary
+        senderLabel.numberOfLines = 1
+        senderLabel.lineBreakMode = .byTruncatingTail
+        senderLabel.translatesAutoresizingMaskIntoConstraints = false
+
         moreButton.setImage(
             UIImage(
                 systemName: "ellipsis",
@@ -75,6 +83,7 @@ final class InboxTextCell: UICollectionViewCell {
 
         contentView.addSubview(iconBox)
         contentView.addSubview(unreadDot)
+        contentView.addSubview(senderLabel)
         contentView.addSubview(moreButton)
         contentView.addSubview(previewLabel)
         contentView.addSubview(timeLabel)
@@ -93,6 +102,10 @@ final class InboxTextCell: UICollectionViewCell {
             unreadDot.centerYAnchor.constraint(equalTo: iconBox.topAnchor, constant: 1),
             unreadDot.widthAnchor.constraint(equalToConstant: 10),
             unreadDot.heightAnchor.constraint(equalToConstant: 10),
+
+            senderLabel.leadingAnchor.constraint(equalTo: iconBox.trailingAnchor, constant: 8),
+            senderLabel.trailingAnchor.constraint(lessThanOrEqualTo: moreButton.leadingAnchor, constant: -2),
+            senderLabel.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
 
             moreButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -2),
             moreButton.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
@@ -117,6 +130,8 @@ final class InboxTextCell: UICollectionViewCell {
         previewLabel.text = text.isEmpty
             ? R.Strings.historyTextLabel.localizedString()
             : text
+        senderLabel.text = record.fromSenderPhrase()
+        senderLabel.isHidden = (senderLabel.text == nil)
         timeLabel.text = record.date.formatted(date: .abbreviated, time: .shortened)
         unreadDot.isHidden = record.sent || record.isRead
         moreButton.menu = menu
@@ -125,6 +140,8 @@ final class InboxTextCell: UICollectionViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         previewLabel.text = nil
+        senderLabel.text = nil
+        senderLabel.isHidden = true
         timeLabel.text = nil
         unreadDot.isHidden = true
         moreButton.menu = nil

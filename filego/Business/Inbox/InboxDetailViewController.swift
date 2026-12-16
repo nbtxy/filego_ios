@@ -185,28 +185,25 @@ final class InboxDetailViewController: UIViewController {
             cell.accessories = [PaperListCellStyle.disclosure]
 
         case .sizeLimit:
-            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
             let detail = inbox.maxFileSize.map { ByteFormatting.quota($0) }
-                ?? (isZh ? "按套餐" : "Plan default")
+                ?? R.Strings.inboxDetailPlanDefault.localizedString()
             cell.contentConfiguration = value(
                 R.Strings.inboxDetailSizeLimit.localizedString(), detail)
             cell.accessories = [PaperListCellStyle.disclosure]
 
         case .senderScope:
-            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
             let detail = inbox.senderScope == "same_account"
-                ? (isZh ? "同账号" : "Same account")
-                : (isZh ? "任何人" : "Anyone")
+                ? R.Strings.inboxDetailSenderScopeSameAccount.localizedString()
+                : R.Strings.inboxDetailSenderScopeAnyone.localizedString()
             cell.contentConfiguration = value(
-                isZh ? "接收对象" : "Accept from", detail)
+                R.Strings.inboxDetailSenderScope.localizedString(), detail)
             cell.accessories = [PaperListCellStyle.disclosure]
 
         case .dailyLimit:
-            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
             let detail = inbox.dailyBytes.map { ByteFormatting.quota($0) }
-                ?? (isZh ? "按套餐" : "Plan default")
+                ?? R.Strings.inboxDetailPlanDefault.localizedString()
             cell.contentConfiguration = value(
-                isZh ? "每日接收上限" : "Daily receive limit", detail)
+                R.Strings.inboxDetailDailyLimit.localizedString(), detail)
             cell.accessories = [PaperListCellStyle.disclosure]
 
         case .password:
@@ -228,30 +225,27 @@ final class InboxDetailViewController: UIViewController {
             cell.accessories = []
 
         case .treeSharing:
-            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
             var content = UIListContentConfiguration.valueCell()
             content.applyPaperColors()
-            content.text = isZh ? "允许同账号设备查看目录树" : "Share directory tree with same-account devices"
+            content.text = R.Strings.inboxDetailTreeSharing.localizedString()
             cell.contentConfiguration = content
             treeSharingSwitch.isOn = environment.stolnk.treeSharingEnabled
             cell.accessories = [.customView(
                 configuration: .init(customView: treeSharingSwitch, placement: .trailing()))]
 
         case .remoteManage:
-            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
             var content = UIListContentConfiguration.valueCell()
             content.applyPaperColors()
-            content.text = isZh ? "在线时允许同账号整理目录与重命名" : "Allow remote organizing & renaming while online"
+            content.text = R.Strings.inboxDetailRemoteManage.localizedString()
             cell.contentConfiguration = content
             remoteManageSwitch.isOn = environment.stolnk.allowRemoteManage
             cell.accessories = [.customView(
                 configuration: .init(customView: remoteManageSwitch, placement: .trailing()))]
 
         case .subdirMkdir:
-            let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
             var content = UIListContentConfiguration.valueCell()
             content.applyPaperColors()
-            content.text = isZh ? "投递子目录不存在时自动创建" : "Auto-create missing target subdirectories"
+            content.text = R.Strings.inboxDetailSubdirMkdir.localizedString()
             cell.contentConfiguration = content
             subdirMkdirSwitch.isOn = environment.stolnk.allowSubdirMkdir
             cell.accessories = [.customView(
@@ -338,9 +332,8 @@ final class InboxDetailViewController: UIViewController {
 
 extension InboxDetailViewController {
     private func chooseSizeLimit(at indexPath: IndexPath) {
-        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
         let options: [(String, Int64?)] = [
-            (isZh ? "按套餐" : "Plan default", nil),
+            (R.Strings.inboxDetailPlanDefault.localizedString(), nil),
             ("100 MB", 100 * 1024 * 1024),
             ("500 MB", 500 * 1024 * 1024),
             ("1 GB", 1024 * 1024 * 1024),
@@ -360,9 +353,8 @@ extension InboxDetailViewController {
     }
 
     private func chooseDailyLimit(at indexPath: IndexPath) {
-        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
         let options: [(String, Int64?)] = [
-            (isZh ? "按套餐" : "Plan default", nil),
+            (R.Strings.inboxDetailPlanDefault.localizedString(), nil),
             ("500 MB", 500 * 1024 * 1024),
             ("1 GB", 1024 * 1024 * 1024),
             ("3 GB", 3 * 1024 * 1024 * 1024),
@@ -371,7 +363,7 @@ extension InboxDetailViewController {
             ("100 GB", 100 * 1024 * 1024 * 1024),
         ]
         showLimitSheet(
-            title: isZh ? "每日接收上限" : "Daily receive limit",
+            title: R.Strings.inboxDetailDailyLimit.localizedString(),
             options: options,
             current: inbox?.dailyBytes,
             at: indexPath
@@ -382,9 +374,8 @@ extension InboxDetailViewController {
 
     private func chooseSenderScope(at indexPath: IndexPath) {
         guard let inbox, let cell = collectionView.cellForItem(at: indexPath) else { return }
-        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
         let sheet = UIAlertController(
-            title: isZh ? "接收对象" : "Accept from", message: nil, preferredStyle: .actionSheet)
+            title: R.Strings.inboxDetailSenderScope.localizedString(), message: nil, preferredStyle: .actionSheet)
         let current = inbox.senderScope
         let add = { [weak self] (title: String, value: String) in
             let mark = current == value ? "✓ " : ""
@@ -392,8 +383,8 @@ extension InboxDetailViewController {
                 self?.applyInboxSettings(senderScope: value)
             })
         }
-        add(isZh ? "任何人" : "Anyone", "anyone")
-        add(isZh ? "同账号" : "Same account", "same_account")
+        add(R.Strings.inboxDetailSenderScopeAnyone.localizedString(), "anyone")
+        add(R.Strings.inboxDetailSenderScopeSameAccount.localizedString(), "same_account")
         sheet.addAction(UIAlertAction(title: R.Strings.commonCancel.localizedString(), style: .cancel))
         if let popover = sheet.popoverPresentationController {
             popover.sourceView = cell

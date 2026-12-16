@@ -127,6 +127,9 @@ final class LanPresence {
 		source.setEventHandler { [weak self] in
 			self?.receiveAvailable()
 		}
+		source.setCancelHandler {
+			close(fd)
+		}
 		source.resume()
 		readSource = source
 
@@ -143,12 +146,19 @@ final class LanPresence {
 	func stop() {
 		timer?.cancel()
 		timer = nil
-		if socketFD >= 0 {
+		let fd = socketFD
+		if fd >= 0 {
 			send(type: "bye")
-			readSource?.cancel()
-			readSource = nil
-			close(socketFD)
 			socketFD = -1
+			if let source = readSource {
+				readSource = nil
+				source.cancel()
+			} else {
+				close(fd)
+			}
+		} else if let source = readSource {
+			readSource = nil
+			source.cancel()
 		}
 		deviceID = ""
 		deviceName = ""

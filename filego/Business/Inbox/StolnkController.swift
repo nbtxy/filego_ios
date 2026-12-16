@@ -35,6 +35,8 @@ struct IncomingTransfer: Equatable, Sendable {
     var uploadFraction: Double
     var downloadedBytes: Int?
     var isDirect = false
+    var senderName: String = ""
+    var senderVia: String = ""
 
     var overall: Double {
         if isDirect {
@@ -182,10 +184,10 @@ final class StolnkController {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
+                self?.endBackgroundGraceTask()
                 self?.engine?.setForeground(true)
                 self?.clearPushBadge()
-                // Restart the presence socket: iOS may have suspended it while
-                // the app was in the background.
+                // Restart the presence socket after returning from background.
                 self?.lanDeviceID = nil
                 self?.lanDeviceName = nil
                 self?.updateLanPresence()
@@ -197,11 +199,43 @@ final class StolnkController {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.engine?.setForeground(false)
-                // Keep the presence socket alive so the other devices can still
-                // see this iPhone while it is briefly in the background. iOS may
-                // suspend it later; we restart on foreground.
+                self?.handleDidEnterBackground()
             }
+        }
+    }
+
+    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var backgroundGraceWorkItem: DispatchWorkItem?
+
+    private func handleDidEnterBackground() {
+        lanPresence.stop()
+        lanDeviceID = nil
+        lanDeviceName = nil
+        engine?.setForeground(false)
+
+        endBackgroundGraceTask()
+        let taskID = UIApplication.shared.beginBackgroundTask(withName: "com.stolnk.background-flush") { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.endBackgroundGraceTask()
+            }
+        }
+        guard taskID != .invalid else { return }
+        backgroundTaskID = taskID
+        let work = DispatchWorkItem { [weak self] in
+            self?.endBackgroundGraceTask()
+        }
+        backgroundGraceWorkItem = work
+        // Give in-flight SQLite writes / socket closes a brief grace window before suspension.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: work)
+    }
+
+    private func endBackgroundGraceTask() {
+        backgroundGraceWorkItem?.cancel()
+        backgroundGraceWorkItem = nil
+        if backgroundTaskID != .invalid {
+            let id = backgroundTaskID
+            backgroundTaskID = .invalid
+            UIApplication.shared.endBackgroundTask(id)
         }
     }
 
@@ -236,6 +270,8 @@ final class StolnkController {
                 guard !cancelledIncomingIDs.contains(fid) else { break }
                 let fname = (obj["name"] as? String) ?? fid
                 let fsize = (obj["size"] as? Int) ?? (obj["size"] as? NSNumber)?.intValue ?? 0
+                let senderName = (obj["senderName"] as? String) ?? ""
+                let senderVia = (obj["senderVia"] as? String) ?? ""
                 let folder = receiveFolder ?? resolvedReceiveFolder
                 incoming[fid] = IncomingTransfer(
                     fileID: fid,
@@ -244,7 +280,9 @@ final class StolnkController {
                     folder: folder,
                     uploadFraction: 0,
                     downloadedBytes: 0,
-                    isDirect: false
+                    isDirect: false,
+                    senderName: senderName,
+                    senderVia: senderVia
                 )
                 status = .receiving(progress: 0)
                 lastIncomingBroadcastAt = CACurrentMediaTime()
@@ -286,11 +324,14 @@ final class StolnkController {
             let receivedAt = receivedAtMs > 0
                 ? Date(timeIntervalSince1970: receivedAtMs / 1000.0)
                 : Date()
+            let rawSenderName = (obj["senderName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let rawSenderVia = (obj["senderVia"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let record = TextRecord(
                 id: UUID(),
                 text: text,
                 sent: false,
-                counterpart: nil,
+                counterpart: rawSenderName.isEmpty ? nil : rawSenderName,
+                senderVia: rawSenderVia.isEmpty ? nil : rawSenderVia,
                 date: receivedAt
             )
             appendTextRecord(record)
@@ -319,7 +360,9 @@ final class StolnkController {
                     inboxName: (f["inboxName"] as? String) ?? "",
                     url: URL(fileURLWithPath: path),
                     receivedAt: Date(),
-                    isExecutableLike: FileNameSanitizer.isExecutableLike(fname)
+                    isExecutableLike: FileNameSanitizer.isExecutableLike(fname),
+                    senderName: (f["senderName"] as? String) ?? "",
+                    senderVia: (f["senderVia"] as? String) ?? ""
                 )
                 recent.insert(landed, at: 0)
                 NotificationCenter.default.post(name: .stolnkIncomingDidChange, object: self)
@@ -392,6 +435,8 @@ final class StolnkController {
                 let path = (item["path"] as? String) ?? ""
                 let size = (item["size"] as? Int) ?? Int((item["size"] as? Double) ?? 0)
                 let inboxName = (item["inboxName"] as? String) ?? ""
+                let senderName = (item["senderName"] as? String) ?? ""
+                let senderVia = (item["senderVia"] as? String) ?? ""
                 let landedAtMs = (item["landedAt"] as? Double) ?? Double((item["landedAt"] as? Int64) ?? 0)
                 let receivedAt = landedAtMs > 0 ? Date(timeIntervalSince1970: landedAtMs / 1000.0) : Date()
                 return LandedFile(
@@ -401,7 +446,9 @@ final class StolnkController {
                     inboxName: inboxName,
                     url: URL(fileURLWithPath: path),
                     receivedAt: receivedAt,
-                    isExecutableLike: FileNameSanitizer.isExecutableLike(fname)
+                    isExecutableLike: FileNameSanitizer.isExecutableLike(fname),
+                    senderName: senderName,
+                    senderVia: senderVia
                 )
             }
         }
@@ -545,7 +592,8 @@ final class StolnkController {
                 id: UUID(),
                 text: text,
                 sent: false,
-                counterpart: nil,
+                counterpart: shortTarget,
+                senderVia: "device",
                 date: now
             )
             appendTextRecord(received)
@@ -618,11 +666,12 @@ final class StolnkController {
     }
 
     private func postTextReceivedNotification(for record: TextRecord) {
-        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
         let content = UNMutableNotificationContent()
-        content.title = isZh
-            ? R.Strings.textReceivedTitle.localizedString()
-            : R.Strings.textReceivedNotificationTitle.localizedString()
+        if let sender = record.senderLabel() {
+            content.title = R.Strings.receiveTextTitleFrom.formatted(sender)
+        } else {
+            content.title = R.Strings.textReceivedNotificationTitle.localizedString()
+        }
         content.body = Self.textPreview(record.text)
         content.sound = .default
         content.userInfo = [

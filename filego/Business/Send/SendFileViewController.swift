@@ -56,11 +56,11 @@ final class SendFileViewController: UIViewController {
     // Files list
     private let filesHeaderLabel = UILabel()
     private let addPhotoButton = PaperButton.ghost(
-        title: (Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "相册" : "Photos"),
+        title: R.Strings.sendAddPhotos.localizedString(),
         image: UIImage(systemName: "photo.on.rectangle")
     )
     private let addFileButton = PaperButton.ghost(
-        title: (Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "文件" : "Files"),
+        title: R.Strings.sendAddFiles.localizedString(),
         image: UIImage(systemName: "folder")
     )
     private let filesListStack = UIStackView()
@@ -78,8 +78,8 @@ final class SendFileViewController: UIViewController {
     // 文件 / 文本 mode
     private let modeContainer = UIView()
     private let modeControl = UISegmentedControl(items: [
-        (Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "文件" : "Files"),
-        (Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "文本" : "Text"),
+        R.Strings.sendModeFiles.localizedString(),
+        R.Strings.sendModeText.localizedString(),
     ])
     private let filesCardView = UIStackView()
     private let textModeCard = UIStackView()
@@ -87,7 +87,7 @@ final class SendFileViewController: UIViewController {
     private let textPlaceholder = UILabel()
     private let textCountLabel = UILabel()
     private let textSendButton = PaperButton.primary(
-        title: (Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "发送文本" : "Send Text"))
+        title: R.Strings.sendTextAction.localizedString())
     private var isSendingText = false
 
     // Recent sent history
@@ -288,8 +288,7 @@ final class SendFileViewController: UIViewController {
         lanSection.axis = .vertical
         lanSection.spacing = 6
         let lanTitle = UILabel()
-        lanTitle.text = Locale.preferredLanguages.first?.hasPrefix("zh") == true
-            ? "局域网设备" : "LAN Devices"
+        lanTitle.text = R.Strings.sendLanDevices.localizedString()
         lanTitle.font = .preferredFont(forTextStyle: .caption1)
         lanTitle.textColor = AppColor.textSecondary
         lanSection.addArrangedSubview(lanTitle)
@@ -411,8 +410,7 @@ final class SendFileViewController: UIViewController {
         textView.translatesAutoresizingMaskIntoConstraints = false
         editorBox.addSubview(textView)
 
-        textPlaceholder.text = Locale.preferredLanguages.first?.hasPrefix("zh") == true
-            ? "输入或粘贴要发送的文本…" : "Type or paste the text to send…"
+        textPlaceholder.text = R.Strings.sendTextPlaceholder.localizedString()
         textPlaceholder.font = AppTypography.body
         textPlaceholder.textColor = AppColor.textSecondary
         textPlaceholder.numberOfLines = 0
@@ -432,9 +430,7 @@ final class SendFileViewController: UIViewController {
         textModeCard.addArrangedSubview(editorBox)
 
         let pasteButton = UIButton(type: .system)
-        pasteButton.setTitle(
-            Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "粘贴" : "Paste",
-            for: .normal)
+        pasteButton.setTitle(R.Strings.sendTextPaste.localizedString(), for: .normal)
         pasteButton.setImage(UIImage(systemName: "doc.on.clipboard"), for: .normal)
         pasteButton.addTarget(self, action: #selector(pasteIntoText), for: .touchUpInside)
 
@@ -484,9 +480,7 @@ final class SendFileViewController: UIViewController {
                 try await environment.stolnk.sendText(text, to: trimmedTarget)
                 textView.text = ""
                 HapticManager.notification(.success)
-                PaperToast.show(
-                    Locale.preferredLanguages.first?.hasPrefix("zh") == true
-                        ? "文本已发送" : "Text sent", in: view)
+                PaperToast.show(R.Strings.sendTextSent.localizedString(), in: view)
             } catch {
                 showError(error.localizedDescription)
             }
@@ -558,12 +552,11 @@ final class SendFileViewController: UIViewController {
         recentSentCard.directionalLayoutMargins = .init(top: 14, leading: 16, bottom: 14, trailing: 16)
         AppMaterial.raise(recentSentCard, radius: AppRadius.card)
 
-        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? false
-        recentSentHeaderLabel.text = isZh ? "最近发送" : "Recent Sent"
+        recentSentHeaderLabel.text = R.Strings.sendRecentSent.localizedString()
         recentSentHeaderLabel.font = .preferredFont(forTextStyle: .footnote)
         recentSentHeaderLabel.textColor = AppColor.textSecondary
 
-        clearRecentSentButton.setTitle(isZh ? "清空" : "Clear", for: .normal)
+        clearRecentSentButton.setTitle(R.Strings.sendRecentSentClear.localizedString(), for: .normal)
         clearRecentSentButton.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
         clearRecentSentButton.setTitleColor(AppColor.danger, for: .normal)
         clearRecentSentButton.setContentHuggingPriority(.required, for: .horizontal)
@@ -583,14 +576,13 @@ final class SendFileViewController: UIViewController {
     }
 
     private func confirmClearRecentSent() {
-        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") ?? false
         let alert = UIAlertController(
-            title: isZh ? "清空发送记录" : "Clear Sent History",
-            message: isZh ? "确定清空所有最近发送记录吗？" : "Clear all recent sent history records?",
+            title: R.Strings.sendRecentSentClearTitle.localizedString(),
+            message: R.Strings.sendRecentSentClearMessage.localizedString(),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: isZh ? "取消" : "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: isZh ? "清空" : "Clear", style: .destructive) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: R.Strings.commonCancel.localizedString(), style: .cancel))
+        alert.addAction(UIAlertAction(title: R.Strings.sendRecentSentClear.localizedString(), style: .destructive) { [weak self] _ in
             guard let self else { return }
             Task { @MainActor in
                 _ = await self.environment.stolnk.clearSentHistory()
@@ -682,7 +674,7 @@ final class SendFileViewController: UIViewController {
         modeControl.isEnabled = !isSending && !isSendingText
         let trimmedText = textView.text.trimmingCharacters(in: .whitespacesAndNewlines)
         textCountLabel.text = textMode
-            ? "\(trimmedText.utf8.count) " + (Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "字节" : "bytes")
+            ? R.Strings.sendTextBytes.formatted(trimmedText.utf8.count)
             : ""
         textPlaceholder.isHidden = !trimmedText.isEmpty
         textSendButton.isEnabled = !isSendingText && !trimmedText.isEmpty && parseTarget() != nil
@@ -704,7 +696,6 @@ final class SendFileViewController: UIViewController {
 
     private func renderChips() {
         let currentShort = shortSubdomain(trimmedTarget).lowercased()
-        let isZh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
 
         // My Devices
         devicesChipStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -714,7 +705,7 @@ final class SendFileViewController: UIViewController {
             guard let name = device.name else { continue }
             let selected = currentShort == name.lowercased()
             let title = environment.stolnk.isOnSameLAN(name: name)
-                ? name + (isZh ? " · 局域网" : " · LAN")
+                ? name + R.Strings.sendLanSuffix.localizedString()
                 : name
             let chip = makeChip(title: title, icon: "laptopcomputer", selected: selected) { [weak self] in
                 self?.selectTarget(name)
