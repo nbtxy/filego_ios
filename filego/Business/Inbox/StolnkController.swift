@@ -92,14 +92,10 @@ final class StolnkController {
     private(set) var treeSharingEnabled = true
     private(set) var allowRemoteManage = true
     private(set) var allowSubdirMkdir = true
-    /// 文本记录，最新的在前。存储上限见 `TextTransferStore`。
+    /// 文本记录，最新的在前（由 `stolnk-core` SQLite WAL 统一持久化）。
     private(set) var textRecords: [TextRecord] = []
-    private let lanPresence = LanPresence()
-    private var lanDeviceID: String?
-    private var lanDeviceName: String?
 
-    /// 局域网里发现的设备（含只有 deviceID、没广播名字的旧版本）。
-    /// 发送页只把有名字且不属于当前账号设备列表的 peer 显示成「局域网设备」。
+    /// 局域网里发现的设备（由 `stolnk-core` 统一发现并随 snapshot 下发）。
     private(set) var lanPeers: [LanPeer] = []
 
     /// 同一局域网里的设备 ID。局域网任务是独立的一刀，先把钩子留在这里：
@@ -133,7 +129,6 @@ final class StolnkController {
     }
 
     private var engine: StolnkEngineClient?
-    private let textStore = TextTransferStore()
     private var sendProgressHandler: (@Sendable (Double, Double, TransferTransport) -> Void)?
     private var pendingPushToken: String?
     private var resolvedReceiveFolder: URL
@@ -155,12 +150,6 @@ final class StolnkController {
         let dataDir = appSupport.appendingPathComponent("Stolnk", isDirectory: true)
         let recv = receiveFolder ?? dataDir.appendingPathComponent("received", isDirectory: true)
         self.resolvedReceiveFolder = recv
-        self.textRecords = textStore.records
-        lanPresence.onChange = { [weak self] peers in
-            guard let self else { return }
-            self.lanPeers = peers
-            NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
-        }
 
         self.engine = StolnkEngineClient(
             dataDir: dataDir,
@@ -172,6 +161,24 @@ final class StolnkController {
             Task { @MainActor [weak self] in
                 self?.handleEngineEvent(raw)
             }
+        }
+
+        // 一次性将历史 UserDefaults 中的文本记录迁入 stolnk-core SQLite，随后清除旧键。
+        let legacyTexts = TextTransferStore.drainLegacyRecords()
+        if !legacyTexts.isEmpty {
+            let payload: [[String: Any]] = legacyTexts.map { r in
+                [
+                    "id": r.storageID,
+                    "direction": r.sent ? "sent" : "received",
+                    "text": r.text,
+                    "peerName": r.counterpart ?? "",
+                    "peerAddress": r.sent ? (r.counterpart ?? "") : "",
+                    "inboxName": r.senderVia ?? "",
+                    "createdAt": Int64(r.date.timeIntervalSince1970 * 1000.0),
+                    "isRead": r.isRead,
+                ]
+            }
+            engine?.dispatch(command: ["type": "save_text_message", "messages": payload])
         }
 
         if let snap = engine?.snapshotJSON() {
@@ -187,10 +194,6 @@ final class StolnkController {
                 self?.endBackgroundGraceTask()
                 self?.engine?.setForeground(true)
                 self?.clearPushBadge()
-                // Restart the presence socket after returning from background.
-                self?.lanDeviceID = nil
-                self?.lanDeviceName = nil
-                self?.updateLanPresence()
             }
         }
         NotificationCenter.default.addObserver(
@@ -208,9 +211,6 @@ final class StolnkController {
     private var backgroundGraceWorkItem: DispatchWorkItem?
 
     private func handleDidEnterBackground() {
-        lanPresence.stop()
-        lanDeviceID = nil
-        lanDeviceName = nil
         engine?.setForeground(false)
 
         endBackgroundGraceTask()
@@ -319,6 +319,8 @@ final class StolnkController {
             }
         case "receive.text":
             guard let text = obj["text"] as? String, !text.isEmpty else { break }
+            let rawID = (obj["messageId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let storageID = (rawID?.isEmpty == false ? rawID! : UUID().uuidString)
             let receivedAtMs = (obj["receivedAt"] as? Double)
                 ?? Double((obj["receivedAt"] as? Int64) ?? 0)
             let receivedAt = receivedAtMs > 0
@@ -327,14 +329,23 @@ final class StolnkController {
             let rawSenderName = (obj["senderName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let rawSenderVia = (obj["senderVia"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let record = TextRecord(
-                id: UUID(),
+                id: deterministicTextUUID(from: storageID),
+                storageID: storageID,
                 text: text,
                 sent: false,
                 counterpart: rawSenderName.isEmpty ? nil : rawSenderName,
                 senderVia: rawSenderVia.isEmpty ? nil : rawSenderVia,
-                date: receivedAt
+                date: receivedAt,
+                isRead: false
             )
-            appendTextRecord(record)
+            if !textRecords.contains(where: { $0.storageID == storageID }) {
+                textRecords.insert(record, at: 0)
+            }
+            NotificationCenter.default.post(
+                name: .stolnkTextRecordsDidChange,
+                object: self,
+                userInfo: ["recordID": record.id.uuidString]
+            )
             NotificationCenter.default.post(
                 name: .stolnkDidReceiveText,
                 object: self,
@@ -360,7 +371,7 @@ final class StolnkController {
                     inboxName: (f["inboxName"] as? String) ?? "",
                     url: URL(fileURLWithPath: path),
                     receivedAt: Date(),
-                    isExecutableLike: FileNameSanitizer.isExecutableLike(fname),
+                    isExecutableLike: (f["isExecutableLike"] as? Bool) ?? FileNameSanitizer.isExecutableLike(fname),
                     senderName: (f["senderName"] as? String) ?? "",
                     senderVia: (f["senderVia"] as? String) ?? ""
                 )
@@ -427,7 +438,44 @@ final class StolnkController {
         else if obj["account"] is NSNull { account = nil }
         if let v = obj["accountDevices"], let d = try? JSONSerialization.data(withJSONObject: v),
            let parsed = try? decoder.decode([AccountDevice].self, from: d) { accountDevices = parsed }
-        updateLanPresence()
+        if let peersArr = obj["lanPeers"] as? [[String: Any]] {
+            lanPeers = peersArr.compactMap { item -> LanPeer? in
+                guard let devID = item["deviceId"] as? String, !devID.isEmpty else { return nil }
+                let rawName = (item["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                return LanPeer(deviceID: devID, name: (rawName?.isEmpty == false) ? rawName : nil)
+            }
+        }
+        if let textArr = obj["textMessages"] as? [[String: Any]] {
+            let previousIDs = textRecords.map(\.storageID)
+            let mapped = textArr.compactMap { item -> TextRecord? in
+                guard let rawID = item["id"] as? String, !rawID.isEmpty,
+                      let text = item["text"] as? String else { return nil }
+                let sent = (item["direction"] as? String) == "sent"
+                let peerName = (item["peerName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let peerAddress = (item["peerAddress"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let inboxName = (item["inboxName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let createdMs = (item["createdAt"] as? Double) ?? Double((item["createdAt"] as? Int64) ?? 0)
+                let date = createdMs > 0 ? Date(timeIntervalSince1970: createdMs / 1000.0) : Date()
+                let isRead = (item["isRead"] as? Bool) ?? sent
+                let counterpart: String? = sent
+                    ? (!peerName.isEmpty ? peerName : (!peerAddress.isEmpty ? shortAddress(peerAddress) : nil))
+                    : (!peerName.isEmpty ? peerName : nil)
+                return TextRecord(
+                    id: deterministicTextUUID(from: rawID),
+                    storageID: rawID,
+                    text: text,
+                    sent: sent,
+                    counterpart: counterpart,
+                    senderVia: inboxName.isEmpty ? nil : inboxName,
+                    date: date,
+                    isRead: isRead
+                )
+            }
+            textRecords = mapped
+            if mapped.map(\.storageID) != previousIDs {
+                NotificationCenter.default.post(name: .stolnkTextRecordsDidChange, object: self)
+            }
+        }
         if let recvArr = obj["receivedFiles"] as? [[String: Any]] {
             recent = recvArr.compactMap { item -> LandedFile? in
                 guard let fid = item["fileId"] as? String,
@@ -439,6 +487,7 @@ final class StolnkController {
                 let senderVia = (item["senderVia"] as? String) ?? ""
                 let landedAtMs = (item["landedAt"] as? Double) ?? Double((item["landedAt"] as? Int64) ?? 0)
                 let receivedAt = landedAtMs > 0 ? Date(timeIntervalSince1970: landedAtMs / 1000.0) : Date()
+                let isExec = (item["isExecutableLike"] as? Bool) ?? FileNameSanitizer.isExecutableLike(fname)
                 return LandedFile(
                     id: fid,
                     name: fname,
@@ -446,7 +495,7 @@ final class StolnkController {
                     inboxName: inboxName,
                     url: URL(fileURLWithPath: path),
                     receivedAt: receivedAt,
-                    isExecutableLike: FileNameSanitizer.isExecutableLike(fname),
+                    isExecutableLike: isExec,
                     senderName: senderName,
                     senderVia: senderVia
                 )
@@ -578,25 +627,34 @@ final class StolnkController {
         let shortTarget = shortAddress(parsed.label)
         let now = Date()
 
-        // 发给自己：本机就是目标，别绕一圈网络。两条记录（发出 + 收到）都落本地，
-        // 历史页因此和真实收到的一模一样。
+        // 发给自己：本机就是目标，别绕一圈网络。两条记录（发出 + 收到）统一写入 stolnk-core SQLite。
         if isSelfTarget(shortTarget) {
-            appendTextRecord(TextRecord(
-                id: UUID(),
-                text: text,
-                sent: true,
-                counterpart: shortTarget,
-                date: now
-            ))
-            let received = TextRecord(
-                id: UUID(),
-                text: text,
-                sent: false,
-                counterpart: shortTarget,
-                senderVia: "device",
-                date: now
-            )
-            appendTextRecord(received)
+            let nowMs = Int64(now.timeIntervalSince1970 * 1000.0)
+            engine?.dispatch(command: [
+                "type": "save_text_message",
+                "messages": [
+                    [
+                        "id": UUID().uuidString,
+                        "direction": "sent",
+                        "text": text,
+                        "peerName": shortTarget,
+                        "peerAddress": parsed.label,
+                        "inboxName": "",
+                        "createdAt": nowMs,
+                        "isRead": true,
+                    ],
+                    [
+                        "id": UUID().uuidString,
+                        "direction": "received",
+                        "text": text,
+                        "peerName": shortTarget,
+                        "peerAddress": parsed.label,
+                        "inboxName": "device",
+                        "createdAt": nowMs + 1,
+                        "isRead": false,
+                    ],
+                ],
+            ])
             return
         }
 
@@ -611,19 +669,11 @@ final class StolnkController {
         } catch {
             throw TextSendError.server(error.localizedDescription)
         }
-
-        appendTextRecord(TextRecord(
-            id: UUID(),
-            text: text,
-            sent: true,
-            counterpart: shortTarget,
-            date: Date()
-        ))
-        // 发送成功不发通知——macOS 端已经去掉了发送提示。历史页自己会刷新。
+        // `stolnk-core` 在 send_text 成功后会自动写入 SQLite 并通过 state.changed 刷新 textRecords。
     }
 
     var unreadMessageCount: Int {
-        textStore.unreadCount
+        textRecords.reduce(0) { $0 + ((!$1.sent && !$1.isRead) ? 1 : 0) }
     }
 
     func textRecord(id: UUID) -> TextRecord? {
@@ -631,8 +681,11 @@ final class StolnkController {
     }
 
     func markTextRecordRead(id: UUID) {
-        guard textStore.markRead(id: id) else { return }
-        textRecords = textStore.records
+        guard let idx = textRecords.firstIndex(where: { $0.id == id }),
+              !textRecords[idx].isRead else { return }
+        let storageID = textRecords[idx].storageID
+        textRecords[idx].isRead = true
+        engine?.dispatch(command: ["type": "mark_text_read", "id": storageID])
         NotificationCenter.default.post(
             name: .stolnkTextRecordsDidChange,
             object: self,
@@ -642,26 +695,15 @@ final class StolnkController {
     }
 
     func deleteTextRecord(id: UUID) {
-        textStore.delete(id: id)
-        textRecords = textStore.records
+        guard let idx = textRecords.firstIndex(where: { $0.id == id }) else { return }
+        let storageID = textRecords[idx].storageID
+        textRecords.remove(at: idx)
+        engine?.dispatch(command: ["type": "delete_text_message", "id": storageID])
         NotificationCenter.default.post(
             name: .stolnkTextRecordsDidChange,
             object: self,
             userInfo: ["recordID": id.uuidString]
         )
-        NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
-    }
-
-    private func appendTextRecord(_ record: TextRecord) {
-        textStore.add(record)
-        textRecords = textStore.records
-        NotificationCenter.default.post(
-            name: .stolnkTextRecordsDidChange,
-            object: self,
-            userInfo: ["recordID": record.id.uuidString]
-        )
-        // 文本不参与 `applySnapshotJSON`，但历史页和「我的」都挂在 state 通知上；
-        // 补一发，文本一到这些界面就会重画。
         NotificationCenter.default.post(name: .stolnkStateDidChange, object: self)
     }
 
@@ -706,46 +748,6 @@ final class StolnkController {
 
     func shortAddress(_ address: String) -> String {
         TargetAddress.shortSubdomain(address, defaultBaseHost: sendBaseHost)
-    }
-
-    /// Stable local id so an iPhone that has an address but no email account
-    /// can still announce itself on the LAN.
-    private lazy var localLanDeviceID: String = {
-        let key = "lan.localDeviceID"
-        if let saved = UserDefaults.standard.string(forKey: key), !saved.isEmpty {
-            return saved
-        }
-        let value = "ios-" + (UIDevice.current.identifierForVendor?.uuidString ?? UUID().uuidString)
-        UserDefaults.standard.set(value, forKey: key)
-        return value
-    }()
-
-    private func updateLanPresence() {
-        let currentDevice = accountDevices.first(where: { $0.isCurrent })
-        let current = currentDevice?.deviceID ?? localLanDeviceID
-        // 只广播短子域名，绝不能是完整收件箱 URL。没有账号时从收件地址
-        // 反推名字，避免因为 `name` 为空而完全不公告。
-        let advertisedName = name ?? currentDevice?.name ?? inbox?.url ?? inboxes.first?.url ?? ""
-        let deviceShortName = shortAddress(advertisedName)
-        guard !deviceShortName.isEmpty else {
-            if lanDeviceID != nil {
-                lanPresence.stop()
-                lanDeviceID = nil
-                lanDeviceName = nil
-            }
-            return
-        }
-        guard current != lanDeviceID || deviceShortName != lanDeviceName else { return }
-        lanDeviceID = current
-        lanDeviceName = deviceShortName
-        if UIApplication.shared.applicationState != .background {
-            lanPresence.start(deviceID: current, name: deviceShortName)
-        } else {
-            lanPresence.stop()
-            // Forget the id/name so foregrounding starts the socket again.
-            lanDeviceID = nil
-            lanDeviceName = nil
-        }
     }
 
     func isSelfTarget(_ target: String) -> Bool {

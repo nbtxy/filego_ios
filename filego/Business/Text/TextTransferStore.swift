@@ -1,17 +1,28 @@
+import CryptoKit
 import Foundation
 import StolnkCore
 
+/// 确定性 UUID 派生，兼容 `stolnk-core` 服务端生成的非 UUID `messageId`。
+nonisolated func deterministicTextUUID(from raw: String) -> UUID {
+    if let parsed = UUID(uuidString: raw) {
+        return parsed
+    }
+    let digest = Array(SHA256.hash(data: Data(raw.utf8)))
+    return UUID(uuid: (
+        digest[0], digest[1], digest[2], digest[3],
+        digest[4], digest[5], digest[6], digest[7],
+        digest[8], digest[9], digest[10], digest[11],
+        digest[12], digest[13], digest[14], digest[15]
+    ))
+}
+
 /**
  一条文本记录：发出去的一段文本，或收到的一段文本。
-
- 文本本身就是记录——不像文件还有磁盘上的路径可以事后去找，所以正文必须落在
- 记录里。`sent` 而不是方向枚举，是为了让历史筛选能直接 `entry.sent == ...`。
-
- `nonisolated`：纯数据，默认的 MainActor 隔离会让 diffable 的条目类型不可用，
- 也让后台解码多绕一层。见 `BusinessCommon/Models/Node.swift` 同样的理由。
+ 权威持久化已统一收拢至 `stolnk-core` 的 SQLite WAL `text_messages` 表。
  */
 nonisolated struct TextRecord: Codable, Identifiable, Hashable, Sendable {
     let id: UUID
+    let storageID: String
     let text: String
     /// `true` 是发出去的；`false` 是收到的。
     let sent: Bool
@@ -25,6 +36,7 @@ nonisolated struct TextRecord: Codable, Identifiable, Hashable, Sendable {
 
     init(
         id: UUID,
+        storageID: String? = nil,
         text: String,
         sent: Bool,
         counterpart: String?,
@@ -33,6 +45,7 @@ nonisolated struct TextRecord: Codable, Identifiable, Hashable, Sendable {
         isRead: Bool? = nil
     ) {
         self.id = id
+        self.storageID = storageID ?? id.uuidString
         self.text = text
         self.sent = sent
         self.counterpart = counterpart
@@ -42,18 +55,19 @@ nonisolated struct TextRecord: Codable, Identifiable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, text, sent, counterpart, senderVia, date, isRead
+        case id, storageID, text, sent, counterpart, senderVia, date, isRead
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(UUID.self, forKey: .id)
+        let decodedID = try c.decode(UUID.self, forKey: .id)
+        id = decodedID
+        storageID = try c.decodeIfPresent(String.self, forKey: .storageID) ?? decodedID.uuidString
         text = try c.decode(String.self, forKey: .text)
         sent = try c.decode(Bool.self, forKey: .sent)
         counterpart = try c.decodeIfPresent(String.self, forKey: .counterpart)
         senderVia = try c.decodeIfPresent(String.self, forKey: .senderVia)
         date = try c.decode(Date.self, forKey: .date)
-        // 旧版本落盘的数据没有 isRead 字段，默认按已读处理，避免升级后历史消息全部变未读。
         isRead = try c.decodeIfPresent(Bool.self, forKey: .isRead) ?? true
     }
 
@@ -87,12 +101,6 @@ nonisolated enum TextSendError: LocalizedError {
     }
 }
 
-/**
- 本地通知与通知点击共用的负载键。
-
- 控制器写、AppDelegate / SceneDelegate 读——两边各写一份字符串键迟早会拼错。
- 只放不可变的常量与纯函数，所以 `nonisolated`。
- */
 nonisolated enum TextNotificationPayload {
     static let kindKey = "stolnkKind"
     static let kindText = "text"
@@ -105,68 +113,19 @@ nonisolated enum TextNotificationPayload {
     }
 }
 
-/**
- 文本记录在 `UserDefaults` 里的存储，对齐 macOS 端 `TextTransferStore`。
-
- 文本走专用的文本通道（`send_text` / `receive.text`），从不写进收件文件夹，
- 所以也没有文件系统可以依赖，只能自己持久化。
- */
-@MainActor
-final class TextTransferStore {
-    /// 单条文本的上限。与 macOS 端一致。
+/// 常量与一次性旧 `UserDefaults` 数据迁移辅助；不再向 `UserDefaults` 写入大体积文本历史。
+nonisolated enum TextTransferStore {
     static let maxTextBytes = 128 * 1024
-    /// 最多保留多少条。历史页只读这里，超出就丢最旧的。
     static let maxRecords = 100
 
-    private static let defaultsKey = "com.nbtxy.stolnk.textRecords.v1"
+    private static let legacyDefaultsKey = "com.nbtxy.stolnk.textRecords.v1"
 
-    private let defaults: UserDefaults
-    private(set) var records: [TextRecord]
-
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        if let data = defaults.data(forKey: Self.defaultsKey),
-           let decoded = try? JSONDecoder().decode([TextRecord].self, from: data) {
-            records = decoded
-        } else {
-            records = []
+    static func drainLegacyRecords(defaults: UserDefaults = .standard) -> [TextRecord] {
+        guard let data = defaults.data(forKey: legacyDefaultsKey),
+              let decoded = try? JSONDecoder().decode([TextRecord].self, from: data) else {
+            return []
         }
-    }
-
-    func add(_ record: TextRecord) {
-        records.insert(record, at: 0)
-        if records.count > Self.maxRecords {
-            records.removeLast(records.count - Self.maxRecords)
-        }
-        save()
-    }
-
-    var unreadCount: Int {
-        records.reduce(0) { $0 + ((!$1.sent && !$1.isRead) ? 1 : 0) }
-    }
-
-    func record(id: UUID) -> TextRecord? {
-        records.first { $0.id == id }
-    }
-
-    @discardableResult
-    func markRead(id: UUID) -> Bool {
-        guard let index = records.firstIndex(where: { $0.id == id }),
-              !records[index].isRead else { return false }
-        records[index].isRead = true
-        save()
-        return true
-    }
-
-    func delete(id: UUID) {
-        let before = records.count
-        records.removeAll { $0.id == id }
-        guard records.count != before else { return }
-        save()
-    }
-
-    private func save() {
-        guard let data = try? JSONEncoder().encode(records) else { return }
-        defaults.set(data, forKey: Self.defaultsKey)
+        defaults.removeObject(forKey: legacyDefaultsKey)
+        return decoded
     }
 }

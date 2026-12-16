@@ -1,3 +1,4 @@
+import CommonCrypto
 import CryptoKit
 import Foundation
 import Security
@@ -352,10 +353,12 @@ final class LocalDriveStore {
         let trimmed = password.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw CocoaError(.fileWriteUnknown) }
 
-        try fm.createDirectory(at: vaultURL, withIntermediateDirectories: true)
+        try ensureProtectedVaultDirectory()
         let ext = node.isFolder ? "" : URL(fileURLWithPath: node.name).pathExtension
         let storageName = ext.isEmpty ? UUID().uuidString : "\(UUID().uuidString).\(ext)"
-        try fm.moveItem(at: url(for: node.id), to: vaultURL.appendingPathComponent(storageName))
+        let destURL = vaultURL.appendingPathComponent(storageName)
+        try fm.moveItem(at: url(for: node.id), to: destURL)
+        try? fm.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: destURL.path)
 
         let salt = Self.generateSalt()
         let hash = Self.hashPassword(trimmed, salt: salt)
@@ -373,10 +376,18 @@ final class LocalDriveStore {
     func matchingHiddenItems(forPassword password: String) -> [HiddenItem] {
         let trimmed = password.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        let index = reconcileVaultIndex()
-        return index.compactMap { storageName, entry in
-            guard Self.hashPassword(trimmed, salt: entry.passwordSalt) == entry.passwordHash else {
+        var index = reconcileVaultIndex()
+        var upgraded = false
+        let matches: [HiddenItem] = index.compactMap { storageName, entry in
+            guard Self.verifyPassword(trimmed, salt: entry.passwordSalt, storedHash: entry.passwordHash) else {
                 return nil
+            }
+            // 将旧版单轮 SHA-256 哈希自动升级为 PBKDF2-HMAC-SHA256
+            if !entry.passwordHash.hasPrefix(Self.pbkdf2Prefix) {
+                var updated = entry
+                updated.passwordHash = Self.hashPassword(trimmed, salt: entry.passwordSalt)
+                index[storageName] = updated
+                upgraded = true
             }
             return HiddenItem(
                 storageName: storageName,
@@ -387,6 +398,10 @@ final class LocalDriveStore {
             )
         }
         .sorted { $0.hiddenAt > $1.hiddenAt }
+        if upgraded {
+            writeVaultIndex(index)
+        }
+        return matches
     }
 
     func hiddenFileURL(for item: HiddenItem) -> URL {
@@ -446,17 +461,32 @@ final class LocalDriveStore {
         }
     }
 
+    private func ensureProtectedVaultDirectory() throws {
+        var dir = vaultURL
+        try fm.createDirectory(
+            at: dir,
+            withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.complete]
+        )
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+    }
+
     private func writeVaultIndex(_ index: [String: HiddenIndexEntry]) {
         let url = vaultURL.appendingPathComponent(Self.vaultIndexFile)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         do {
-            try fm.createDirectory(at: vaultURL, withIntermediateDirectories: true)
-            try encoder.encode(index).write(to: url, options: .atomic)
+            try ensureProtectedVaultDirectory()
+            try encoder.encode(index).write(to: url, options: [.atomic, .completeFileProtection])
         } catch {
             AppLogger.error("隐藏文件索引写入失败", error: error)
         }
     }
+
+    private static let pbkdf2Prefix = "pbkdf2$100000$"
+    private static let pbkdf2Rounds: UInt32 = 100_000
 
     private static func generateSalt() -> String {
         var bytes = [UInt8](repeating: 0, count: 16)
@@ -465,8 +495,55 @@ final class LocalDriveStore {
     }
 
     private static func hashPassword(_ password: String, salt: String) -> String {
-        let digest = SHA256.hash(data: Data("\(salt):\(password)".utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
+        let saltBytes = Data(base64Encoded: salt) ?? Data(salt.utf8)
+        let passwordBytes = Array(password.utf8)
+        var derived = [UInt8](repeating: 0, count: 32)
+        let derivedCount = derived.count
+        let saltCount = saltBytes.count
+        let passwordCount = passwordBytes.count
+        let status = derived.withUnsafeMutableBytes { derivedBuf in
+            saltBytes.withUnsafeBytes { saltBuf in
+                passwordBytes.withUnsafeBufferPointer { passBuf in
+                    guard let base = passBuf.baseAddress else { return Int32(kCCParamError) }
+                    return base.withMemoryRebound(to: CChar.self, capacity: passwordCount) { passPtr in
+                        CCKeyDerivationPBKDF(
+                            CCPBKDFAlgorithm(kCCPBKDF2),
+                            passPtr,
+                            passwordCount,
+                            saltBuf.bindMemory(to: UInt8.self).baseAddress,
+                            saltCount,
+                            CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                            pbkdf2Rounds,
+                            derivedBuf.bindMemory(to: UInt8.self).baseAddress,
+                            derivedCount
+                        )
+                    }
+                }
+            }
+        }
+        guard status == kCCSuccess else {
+            let fallback = SHA256.hash(data: Data("\(salt):\(password)".utf8))
+            return fallback.map { String(format: "%02x", $0) }.joined()
+        }
+        return pbkdf2Prefix + derived.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func constantTimeEqual(_ a: String, _ b: String) -> Bool {
+        let ab = Array(a.utf8)
+        let bb = Array(b.utf8)
+        guard ab.count == bb.count else { return false }
+        var diff: UInt8 = 0
+        for i in 0..<ab.count { diff |= ab[i] ^ bb[i] }
+        return diff == 0
+    }
+
+    private static func verifyPassword(_ password: String, salt: String, storedHash: String) -> Bool {
+        if storedHash.hasPrefix(pbkdf2Prefix) {
+            return constantTimeEqual(hashPassword(password, salt: salt), storedHash)
+        }
+        let legacy = SHA256.hash(data: Data("\(salt):\(password)".utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        return constantTimeEqual(legacy, storedHash)
     }
 
     /**

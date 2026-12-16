@@ -1,6 +1,7 @@
 import Foundation
+import UniformTypeIdentifiers
 
-/// 按扩展名归类文件类型。列表图标与预览分发共用这一张表，避免两处各写一份扩展名清单。
+/// 按系统 UTType 归类文件类型，并补充少量系统未内置的常见扩展名。
 nonisolated enum FileKind {
     case folder
     case markdown
@@ -14,24 +15,39 @@ nonisolated enum FileKind {
     case other
 
     init(fileExtension: String) {
-        switch fileExtension.lowercased() {
+        let ext = fileExtension.lowercased()
+        switch ext {
         case "md", "markdown", "mdown", "mkd", "mkdn", "mdtext":
             self = .markdown
-        case "html", "htm", "xhtml", "xht":
-            self = .html
-        case "jpg", "jpeg", "png", "gif", "heic", "webp":
-            self = .image
-        case "mp3", "m4a", "wav", "aac", "flac":
-            self = .audio
-        case "mp4", "mov", "m4v", "avi", "mkv":
+            return
+        case "mkv", "webm", "flv", "wmv":
             self = .video
-        case "pdf":
-            self = .pdf
-        case "txt", "rtf":
-            self = .plainText
-        case "zip", "rar", "7z", "tar", "gz", "tgz":
+            return
+        case "rar", "7z", "tar", "gz", "tgz", "bz2", "xz":
             self = .archive
+            return
         default:
+            break
+        }
+        guard !ext.isEmpty, let ut = UTType(filenameExtension: ext) else {
+            self = .other
+            return
+        }
+        if ut.conforms(to: .html) {
+            self = .html
+        } else if ut.conforms(to: .pdf) {
+            self = .pdf
+        } else if ut.conforms(to: .image) {
+            self = .image
+        } else if ut.conforms(to: .audio) {
+            self = .audio
+        } else if ut.conforms(to: .movie) || ut.conforms(to: .video) {
+            self = .video
+        } else if ut.conforms(to: .archive) || ut.conforms(to: .zip) || ut.conforms(to: .gzip) {
+            self = .archive
+        } else if ut.conforms(to: .plainText) || ut.conforms(to: .rtf) {
+            self = .plainText
+        } else {
             self = .other
         }
     }

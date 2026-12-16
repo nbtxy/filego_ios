@@ -38,41 +38,30 @@ nonisolated enum MarkdownSource {
     static func decode(_ data: Data) -> String? {
         if data.isEmpty { return "" }
 
-        if let (encoding, offset) = byteOrderMark(in: data) {
-            let body = data.subdata(in: offset ..< data.count)
-            if let text = String(data: body, encoding: encoding) { return text }
-        }
-
-        if let text = String(data: data, encoding: .utf8) { return text }
-
-        // 无 BOM 且不是合法 UTF-8：优先按国内最常见的 GB18030 试，
-        // 它是 GBK/GB2312 的超集，能覆盖绝大多数简中遗留文档。
-        let gb18030 = String.Encoding(
-            rawValue: CFStringConvertEncodingToNSStringEncoding(
-                CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)
-            )
+        let gb18030Raw = CFStringConvertEncodingToNSStringEncoding(
+            CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)
         )
-        if let text = String(data: data, encoding: gb18030) { return text }
-
-        for encoding in [String.Encoding.utf16, .shiftJIS, .windowsCP1252] {
-            if let text = String(data: data, encoding: encoding) { return text }
+        let suggested: [UInt] = [
+            String.Encoding.utf8.rawValue,
+            gb18030Raw,
+            String.Encoding.utf16.rawValue,
+            String.Encoding.shiftJIS.rawValue,
+            String.Encoding.windowsCP1252.rawValue,
+        ]
+        var converted: NSString?
+        let detected = NSString.stringEncoding(
+            for: data,
+            encodingOptions: [
+                .suggestedEncodingsKey: suggested,
+                .allowLossyKey: false,
+            ],
+            convertedString: &converted,
+            usedLossyConversion: nil
+        )
+        if detected != 0, let text = converted as String? {
+            return text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
         }
-
-        // 最后的有损兜底：latin1 对任意字节都成立，至少能看到结构而不是空白页。
         return String(data: data, encoding: .isoLatin1)
-    }
-
-    private static func byteOrderMark(in data: Data) -> (String.Encoding, Int)? {
-        if data.count >= 3, data[0] == 0xEF, data[1] == 0xBB, data[2] == 0xBF {
-            return (.utf8, 3)
-        }
-        if data.count >= 2, data[0] == 0xFF, data[1] == 0xFE {
-            return (.utf16LittleEndian, 2)
-        }
-        if data.count >= 2, data[0] == 0xFE, data[1] == 0xFF {
-            return (.utf16BigEndian, 2)
-        }
-        return nil
     }
 
     private static func normalizeLineEndings(_ text: String) -> String {
